@@ -85,6 +85,8 @@ def handle(data, client):
 
 while True:
     for key, _ in select.select():
+        if key.fileobj.fileno() < 0:  # released by the packet just before
+            continue
         data, address = key.fileobj.recvfrom(2048)
         if key.data is None:
             handle(data, address)
