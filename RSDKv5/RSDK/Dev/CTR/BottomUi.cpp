@@ -21,6 +21,7 @@
 #include "RSDK/Dev/CTR/PortVersion.h"
 #include "RSDK/Dev/CTR/Updater.hpp"
 #include "RSDK/Dev/CTR/PortText.hpp"
+#include "RSDK/Net/NetPlay.hpp"
 #include <time.h>
 #include <math.h>
 
@@ -479,8 +480,8 @@ static int sPick; // EXTRAS > STAGES: 0 closed, 1 the scene list's categories, 2
 
 // Tabs, in the bar at the top (icons as in the owner's other ports). Values are saved: append only. kTabs is the
 // order they show in: EXTRAS only with OPTIONS > EXTRAS on, DEBUG only with the dev tools.
-enum Tab { TAB_GAME, TAB_OPTIONS, TAB_DEBUG, TAB_UPDATES, TAB_ACH, TAB_EXTRAS };
-static const int kTabs[] = { TAB_GAME, TAB_ACH, TAB_OPTIONS, TAB_UPDATES, TAB_EXTRAS, TAB_DEBUG };
+enum Tab { TAB_GAME, TAB_OPTIONS, TAB_DEBUG, TAB_UPDATES, TAB_ACH, TAB_EXTRAS, TAB_ONLINE };
+static const int kTabs[] = { TAB_GAME, TAB_ONLINE, TAB_ACH, TAB_OPTIONS, TAB_UPDATES, TAB_EXTRAS, TAB_DEBUG };
 enum { TAB_MAX = sizeof(kTabs) / sizeof(kTabs[0]) };
 
 static bool TabShown(int tab)
@@ -630,7 +631,7 @@ static float DrawInfo(float top)
 
 static void TabRect(int i, float *x, float *y)
 {
-    *x = 4 + i * TAB_PITCH;
+    *x = 4 + i * (ShownTabs(NULL) > 6 ? TAB_W + 1 : (int)TAB_PITCH); // seven: up to the clock
     *y = 2;
 }
 
@@ -695,6 +696,13 @@ static void DrawTabIcon(int tab, float cx, float cy, u32 col, float z)
                 }
             break;
         }
+        case TAB_ONLINE: // two consoles and what links them
+            for (int i = 0; i < 2; ++i) {
+                C2D_DrawRectSolid(cx - 7 + i * 9, cy - 5, z, 6, 4, col);
+                C2D_DrawRectSolid(cx - 7 + i * 9, cy, z, 6, 5, col);
+            }
+            C2D_DrawRectSolid(cx - 1, cy + 2, z, 3, 1, col);
+            break;
         default:
             C2D_DrawRectSolid(cx - 3, cy - 4, z, 6, 9, col);  // body
             C2D_DrawRectSolid(cx - 2, cy - 7, z, 4, 3, col);  // head
@@ -4243,6 +4251,280 @@ void BottomUi::DrawStats(unsigned *count, float *ms)
     *ms    = sDrawTicks * (1000.0f / SYSCLOCK_ARM11);
 }
 
+// ---------------------------------------------------------------- ONLINE tab: netplay (Net/NetPlay.hpp)
+
+// The page is a list of buttons made anew for its state (OnlineButtons), drawn and hit alike; the rest is text.
+enum {
+    ON_HOST = 800, // + the way
+    ON_JOIN = 810,
+    ON_KEY  = 820, // + the letter
+    ON_FOUND = 860,
+    ON_DEL = 870, ON_KEYBACK, ON_KEYJOIN, ON_CANCEL, ON_OK, ON_MODE, ON_ZONE_PREV, ON_ZONE_NEXT, ON_ACT, ON_ITEMS, ON_CHAR, ON_START, ON_LEAVE,
+    ON_LEAVEMATCH,
+};
+struct OnButton {
+    float x, y, w, h;
+    int id;
+    const char *label;
+    bool enabled;
+};
+static bool sKeypad;
+static char sTyped[NetLink::CODE_LEN + 1];
+static const char *const kWayName[NetPlay::WAY_COUNT] = { "LOCAL WIRELESS", "SAME WI-FI", "INTERNET" };
+static const char *const kWayHint[NetPlay::WAY_COUNT] = { "SIDE BY SIDE, NO ROUTER", "BOTH ON THE SAME ROUTER", "ANYWHERE, WITH A ROOM CODE" };
+static const char *const kNetChar[5]                  = { "SONIC", "TAILS", "KNUCKLES", "MIGHTY", "RAY" };
+static const char *const kNetItems[3]                 = { "NORMAL", "RANDOM", "TELEPORT" };
+
+static int OnlineButtons(OnButton out[48])
+{
+    int n = 0;
+    auto add = [&](float x, float y, float w, float h, int id, const char *label, bool enabled = true) { out[n++] = { x, y, w, h, id, label, enabled }; };
+    const float top = HEADER_H + 4;
+    switch (NetPlay::GetPhase()) {
+        case NetPlay::OFF:
+            if (sKeypad) {
+                static char keys[32][2];
+                for (int i = 0; i < 32; ++i) {
+                    keys[i][0] = NetLink::kCodeChars[i];
+                    add(8 + (i % 8) * 38.0f, top + 56 + (i / 8) * 28.0f, 36, 26, ON_KEY + i, keys[i]);
+                }
+                add(8, H - 34, 98, 28, ON_KEYBACK, "BACK");
+                add(111, H - 34, 98, 28, ON_DEL, "DELETE", sTyped[0] != 0);
+                add(214, H - 34, 98, 28, ON_KEYJOIN, "JOIN", strlen(sTyped) == NetLink::CODE_LEN);
+            }
+            else
+                for (int w = 0; w < NetPlay::WAY_COUNT; ++w) {
+                    add(158, top + 22 + w * 52, 74, 36, ON_HOST + w, "HOST");
+                    add(238, top + 22 + w * 52, 74, 36, ON_JOIN + w, "JOIN");
+                }
+            break;
+        case NetPlay::CONNECTING:
+            if (!NetPlay::IsHost() && NetPlay::GetWay() != NetPlay::WAY_INTERNET)
+                for (int i = 0; i < NetPlay::FoundCount(); ++i)
+                    if (NetPlay::Chosen() < 0 || NetPlay::Chosen() == i)
+                        add(40, top + 36 + i * 28, W - 80, 26, ON_FOUND + i, NetPlay::FoundName(i), NetPlay::Chosen() < 0);
+            add(90, H - 34, 140, 28, ON_CANCEL, "CANCEL");
+            break;
+        case NetPlay::LOBBY: {
+            const bool host = NetPlay::IsHost();
+            const NetPlay::Choice c = NetPlay::HostPick();
+            add(8, top + 46, 150, 30, ON_MODE, c.mode == NetLink::MODE_VERSUS ? "VERSUS" : "CO-OP", host);
+            add(162, top + 46, 150, 30, ON_CHAR, kNetChar[NetPlay::Character(host ? 0 : 1)]);
+            if (host) {
+                add(8, top + 80, 30, 30, ON_ZONE_PREV, "<");
+                add(206, top + 80, 30, 30, ON_ZONE_NEXT, ">");
+            }
+            add(240, top + 80, 72, 30, ON_ACT, c.act ? "ACT 2" : "ACT 1", host);
+            if (c.mode == NetLink::MODE_VERSUS)
+                add(162, top + 114, 150, 30, ON_ITEMS, kNetItems[c.items], host);
+            add(8, H - 34, 100, 28, ON_LEAVE, "LEAVE");
+            if (host)
+                add(114, H - 34, 198, 28, ON_START, NetPlay::Starting() ? "PLEASE WAIT" : "START", !NetPlay::Starting());
+            break;
+        }
+        case NetPlay::PLAYING:
+            add(60, H - 72, 200, 28, ON_LEAVEMATCH, "LEAVE THE MATCH");
+            add(60, H - 38, 200, 28, ON_LEAVE, "DISCONNECT");
+            break;
+        case NetPlay::FAILED: add(90, H - 60, 140, 30, ON_OK, "OK"); break;
+    }
+    return n;
+}
+
+static int OnlineHit(int px, int py)
+{
+    OnButton b[48];
+    const int n = OnlineButtons(b);
+    for (int i = 0; i < n; ++i)
+        if (b[i].enabled && Inside(px, py, b[i].x, b[i].y, b[i].w, b[i].h))
+            return b[i].id;
+    return -1;
+}
+
+static void OnlineTap(int id)
+{
+    NetPlay::Choice &c = NetPlay::Pick();
+    if (id >= ON_HOST && id < ON_HOST + NetPlay::WAY_COUNT)
+        NetPlay::Host((NetPlay::Way)(id - ON_HOST));
+    else if (id == ON_JOIN + NetPlay::WAY_INTERNET)
+        sKeypad = true, sTyped[0] = 0;
+    else if (id >= ON_JOIN && id < ON_JOIN + NetPlay::WAY_COUNT)
+        NetPlay::Join((NetPlay::Way)(id - ON_JOIN));
+    else if (id >= ON_KEY && id < ON_KEY + 32) {
+        const size_t len = strlen(sTyped);
+        if (len < NetLink::CODE_LEN)
+            sTyped[len] = NetLink::kCodeChars[id - ON_KEY], sTyped[len + 1] = 0;
+    }
+    else if (id >= ON_FOUND && id < ON_FOUND + NetLink::FOUND_MAX)
+        NetPlay::ChooseFound(id - ON_FOUND);
+    else
+        switch (id) {
+            case ON_DEL:
+                if (sTyped[0])
+                    sTyped[strlen(sTyped) - 1] = 0;
+                break;
+            case ON_KEYBACK: sKeypad = false; break;
+            case ON_KEYJOIN:
+                sKeypad = false;
+                NetPlay::Join(NetPlay::WAY_INTERNET, sTyped);
+                break;
+            case ON_MODE: c.mode = c.mode == NetLink::MODE_VERSUS ? NetLink::MODE_COOP : NetLink::MODE_VERSUS; break;
+            case ON_ZONE_PREV: c.zone = (c.zone + NetPlay::ZONES - 1) % NetPlay::ZONES; break;
+            case ON_ZONE_NEXT: c.zone = (c.zone + 1) % NetPlay::ZONES; break;
+            case ON_ACT: c.act ^= 1; break;
+            case ON_ITEMS: c.items = (c.items + 1) % 3; break;
+            case ON_CHAR: NetPlay::NextCharacter(); break;
+            case ON_START: NetPlay::StartMatch(); break;
+            case ON_LEAVEMATCH: NetPlay::LeaveMatch(); break;
+            case ON_CANCEL:
+            case ON_OK:
+            case ON_LEAVE: NetPlay::Leave(); break;
+            default: break;
+        }
+}
+
+static void DrawOnlineResult(float y)
+{
+    const NetPlay::MatchResult &r = NetPlay::LastResult();
+    if (!r.valid)
+        return;
+    const u32 good = Rgb(110, 220, 130), bad = Rgb(240, 100, 100), warn = Rgb(240, 200, 80);
+    if (!r.finished || r.mode != NetLink::MODE_VERSUS) {
+        Text(Tr(r.finished ? "THE END" : "MATCH LEFT"), 12, y + 8, 0.45f, T().dim, 0, 0.33f);
+        return;
+    }
+    const int me = NetPlay::IsHost() ? 0 : 1;
+    const bool draw = r.winner == 0 || r.winner == 3;
+    Text(Tr(draw ? "DRAW" : r.winner == (1 << me) ? "YOU WIN" : "YOU LOSE"), 12, y, 0.5f, draw ? warn : r.winner == (1 << me) ? good : bad, 0, 0.33f);
+    for (int k = 0; k < 2; ++k) {
+        const int p = k ? 1 - me : me;
+        char line[64];
+        if (r.p[p].finished)
+            snprintf(line, sizeof(line), "%s  %d'%02d\"%02d  %d", k ? NetPlay::PeerName() : Tr("YOU"), r.p[p].minutes, r.p[p].seconds, r.p[p].centis,
+                     r.p[p].score);
+        else
+            snprintf(line, sizeof(line), "%s  -", k ? NetPlay::PeerName() : Tr("YOU"));
+        TextFit(line, 12, y + 15 + k * 11, 0.36f, T().text, 146, 0.33f);
+    }
+}
+
+static void DrawOnlineTab()
+{
+    const float top = HEADER_H + 4;
+    char line[96];
+    const NetPlay::Phase phase = NetPlay::GetPhase();
+    if (phase != NetPlay::OFF)
+        sKeypad = false;
+    switch (phase) {
+        case NetPlay::OFF:
+            if (sKeypad) {
+                Text(Tr("TYPE THE HOST'S ROOM CODE"), W / 2.0f, top + 2, 0.45f, T().label, C2D_AlignCenter, 0.33f);
+                const size_t len = strlen(sTyped);
+                for (int i = 0; i < NetLink::CODE_LEN; ++i) {
+                    const float x = 28 + i * 33.0f;
+                    Panel(x, top + 20, 0.3f, 30, 30, (size_t)i == len ? T().pressEdge : T().boxEdge, T().boxFill, 1);
+                    if ((size_t)i < len) {
+                        const char k[2] = { sTyped[i], 0 };
+                        Text(k, x + 15, top + 23, 0.75f, T().text, C2D_AlignCenter, 0.33f);
+                    }
+                }
+                break;
+            }
+            Text(Tr("PLAY WITH ANOTHER CONSOLE"), W / 2.0f, top + 1, 0.5f, T().accent, C2D_AlignCenter, 0.33f);
+            for (int w = 0; w < NetPlay::WAY_COUNT; ++w) {
+                const float y = top + 18 + w * 52;
+                Panel(4, y, 0.25f, W - 8, 46, CellEdge(w), CellFill(w), 1);
+                Text(Tr(kWayName[w]), 12, y + 7, 0.48f, T().text, 0, 0.33f);
+                Text(Tr(kWayHint[w]), 12, y + 25, 0.34f, T().label, C2D_WordWrap, 0.33f, 142);
+            }
+            Text(Tr("BOTH NEED THE SAME VERSION OF THE PORT AND THE SAME DATA.RSDK"), W / 2.0f, H - 28, 0.36f, T().footer,
+                 C2D_AlignCenter | C2D_WordWrap, 0.33f, W - 16);
+            break;
+        case NetPlay::CONNECTING:
+            Text(Tr(kWayName[NetPlay::GetWay()]), W / 2.0f, top + 2, 0.5f, T().accent, C2D_AlignCenter, 0.33f);
+            Text(Tr(NetPlay::Status()), W / 2.0f, top + 18, 0.45f, T().text, C2D_AlignCenter, 0.33f);
+            if (NetPlay::GetWay() == NetPlay::WAY_WIFI && !NetPlay::FoundCount() && NetPlay::Address()[0]) {
+                snprintf(line, sizeof(line), "%s: %s", Tr("THIS CONSOLE"), NetPlay::Address());
+                Text(line, W / 2.0f, top + 60, 0.45f, T().label, C2D_AlignCenter, 0.33f);
+                Text(Tr("NOTHING FOUND? BOTH ON THE SAME BOX, THE GAME LET THROUGH THE PC'S FIREWALL WITH AN EMULATOR, OR USE INTERNET"), W / 2.0f, top + 86,
+                     0.38f, T().footer, C2D_AlignCenter | C2D_WordWrap, 0.33f, W - 30);
+            }
+            if (NetPlay::GetWay() == NetPlay::WAY_INTERNET) {
+                static const char *const kRouter[] = { "", "STRICT", "NORMAL", "OPEN" };
+                const int router = NetPlay::Router();
+                if (router > 0 && router < 4) {
+                    snprintf(line, sizeof(line), "%s: %s", Tr("YOUR ROUTER"), Tr(kRouter[router]));
+                    Text(line, W / 2.0f, top + 33, 0.38f, router == NetLink::ROUTER_STRICT ? Rgb(240, 200, 80) : Rgb(110, 220, 130), C2D_AlignCenter, 0.33f);
+                }
+                if (NetPlay::IsHost()) {
+                    Panel(40, top + 48, 0.3f, W - 80, 62, T().boxEdge, T().boxFill, 1);
+                    Text(Tr("ROOM CODE"), W / 2.0f, top + 52, 0.4f, T().label, C2D_AlignCenter, 0.33f);
+                    snprintf(line, sizeof(line), "%.4s %.4s", NetPlay::Code(), NetPlay::Code() + 4);
+                    Text(line, W / 2.0f, top + 68, 1.1f, Rgb(255, 255, 255), C2D_AlignCenter, 0.33f);
+                }
+                Text(Tr("GIVE THE CODE ONLY TO WHO YOU PLAY WITH: THE CONSOLES LEARN EACH OTHER'S IP ADDRESS"), W / 2.0f, H - 72, 0.38f, T().footer,
+                     C2D_AlignCenter | C2D_WordWrap, 0.33f, W - 30);
+            }
+            break;
+        case NetPlay::LOBBY: {
+            const bool host = NetPlay::IsHost();
+            const NetPlay::Choice c = NetPlay::HostPick();
+            Panel(4, top, 0.25f, W - 8, 42, T().boxEdge, T().boxFill, 1);
+            snprintf(line, sizeof(line), "%s: %s", Tr("WITH"), NetPlay::PeerName());
+            Text(line, 12, top + 4, 0.5f, T().text, 0, 0.33f);
+            snprintf(line, sizeof(line), "PING %d MS", NetPlay::PingMs());
+            Text(line, W - 12, top + 4, 0.42f, NetPlay::PingMs() < 100 ? Rgb(110, 220, 130) : Rgb(240, 200, 80), C2D_AlignRight, 0.33f);
+            if (NetPlay::Status()[0]) // (an older match's end, a start that failed)
+                TextFit(Tr(NetPlay::Status()), 12, top + 23, 0.4f, Rgb(240, 200, 80), W - 24, 0.33f);
+            else {
+                snprintf(line, sizeof(line), "%s: %s", Tr("THEIR CHARACTER"), kNetChar[NetPlay::Character(host ? 1 : 0)]);
+                Text(line, 12, top + 23, 0.4f, T().label, 0, 0.33f);
+                snprintf(line, sizeof(line), "%s %d - %d", Tr("WINS"), NetPlay::Wins(host ? 0 : 1), NetPlay::Wins(host ? 1 : 0));
+                Text(line, W - 12, top + 23, 0.4f, T().label, C2D_AlignRight, 0.33f);
+            }
+            Text(NetPlay::kZoneName[c.zone], host ? 122 : 116, top + 88, 0.44f, T().text, C2D_AlignCenter, 0.33f);
+            if (NetPlay::LastResult().valid)
+                DrawOnlineResult(top + 114);
+            else
+                Text(Tr(c.mode == NetLink::MODE_VERSUS ? "RACE TO THE SIGNPOST, EACH ON THEIR OWN SCREEN" : "THE WHOLE GAME TOGETHER: THE HOST LEADS, THE CAMERA FOLLOWS THEM"),
+                     12, top + 116, 0.36f, T().dim, C2D_WordWrap, 0.33f, c.mode == NetLink::MODE_VERSUS ? 144 : W - 24);
+            if (!host)
+                Text(Tr("THE HOST CHOOSES AND STARTS"), 212, H - 27, 0.42f, T().label, C2D_AlignCenter, 0.33f);
+            break;
+        }
+        case NetPlay::PLAYING:
+            snprintf(line, sizeof(line), "%s: %s", Tr("WITH"), NetPlay::PeerName());
+            Text(line, W / 2.0f, top + 14, 0.6f, T().text, C2D_AlignCenter, 0.33f);
+            snprintf(line, sizeof(line), "PING %d MS   %s %d MS", NetPlay::PingMs(), Tr("INPUT DELAY"), NetPlay::InputDelay() * 1000 / 60);
+            Text(line, W / 2.0f, top + 38, 0.45f, T().label, C2D_AlignCenter, 0.33f);
+            Text(Tr("NOTHING IS SAVED DURING A MATCH"), W / 2.0f, top + 70, 0.42f, T().dim, C2D_AlignCenter, 0.33f);
+            break;
+        case NetPlay::FAILED:
+            Panel(16, top + 30, 0.25f, W - 32, 80, T().boxEdge, T().boxFill, 1);
+            Text(Tr(NetPlay::Status()), W / 2.0f, top + 50, 0.52f, Rgb(240, 200, 80), C2D_AlignCenter | C2D_WordWrap, 0.33f, W - 52);
+            break;
+    }
+    OnButton b[48];
+    const int n = OnlineButtons(b);
+    for (int i = 0; i < n; ++i) {
+        const bool pressed = sPressed == b[i].id;
+        const bool yes = b[i].id == ON_START || b[i].id == ON_KEYJOIN;
+        Button(b[i].x, b[i].y, b[i].w, b[i].h, b[i].label, pressed, yes && b[i].enabled ? Rgb(110, 220, 130) : T().cellEdge, b[i].enabled ? T().text : T().dim, 0.3f);
+    }
+}
+
+// Over any tab, while the other console's keys do not come
+static bool NetWaitShown() { return NetPlay::WaitingMs() > 700; }
+static void DrawNetWait()
+{
+    if (!NetWaitShown())
+        return;
+    C2D_DrawRectSolid(0, H - 98, 0.94f, W, 20, Rgb(0, 0, 0));
+    char line[96];
+    snprintf(line, sizeof(line), "%s  %u S", Tr("WAITING FOR THE OTHER PLAYER..."), NetPlay::WaitingMs() / 1000);
+    Text(line, W / 2.0f, H - 95, 0.45f, Rgb(240, 200, 80), C2D_AlignCenter, 0.95f);
+}
+
 // The element a hit stands for, where the ripple has one (cells, the stage list's rows, the information box's OK)
 static bool RippleRect(int hit, float *x, float *y, float *w, float *h)
 {
@@ -4353,6 +4635,7 @@ static void Draw()
             break;
         case TAB_UPDATES: DrawUpdatesTab(); break;
         case TAB_ACH: DrawAchievementsTab(); break;
+        case TAB_ONLINE: DrawOnlineTab(); break;
         case TAB_EXTRAS:
             if (sPick)
                 DrawStagePicker();
@@ -4373,6 +4656,7 @@ static void Draw()
     DrawAchToast();
     DrawUpdatePrompt();
     DrawDevFtp();
+    DrawNetWait();
 
     // An install in progress is a modal message: the screen is dimmed and a box with the step, a bar and the
     // percentage (or the seconds left before the restart) in it takes the middle.
@@ -4776,6 +5060,7 @@ static void DrawLoading()
 
 static void MaybeDrawLoading(bool now)
 {
+    NetPlay::KeepAlive(); // a load takes seconds: the other console hears from this one
     // Every 200 ms: a redraw takes ~24 ms on the New 3DS, every 50 ms it was a third of a zone's load. LOADING ICON's
     // ball (one sprite and a copy) every 50 ms: its frames last 67 ms.
     if (sLoad.active && (now || svcGetSystemTick() - sLoad.lastDraw > SYSCLOCK_ARM11 / (LoadIconShown() ? 20 : 5))) {
@@ -5242,6 +5527,8 @@ void BottomUi::Update()
             hit = UpdatesHit(t.px, t.py, (down & KEY_TOUCH) != 0);
         else if (Port::tab == TAB_EXTRAS)
             hit = ExtrasHit(t.px, t.py);
+        else if (Port::tab == TAB_ONLINE)
+            hit = OnlineHit(t.px, t.py);
     }
 #if MANIA_DEV_TOOLS
     else if (sDragY >= 0 || sDragBar) {
@@ -5275,6 +5562,8 @@ void BottomUi::Update()
             UpdatesTap(hit);
         else if (Port::tab == TAB_EXTRAS)
             ExtrasTap(hit);
+        else if (Port::tab == TAB_ONLINE)
+            OnlineTap(hit);
         else
             TapOption(hit);
         SaveAll();

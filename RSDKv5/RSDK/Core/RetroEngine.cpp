@@ -1,4 +1,5 @@
 #include "RSDK/Core/RetroEngine.hpp"
+#include "RSDK/Net/NetPlay.hpp"
 #include "RSDK/Dev/CTR/Upstream.hpp"
 #include "RSDK/Dev/CTR/BottomUi.hpp"
 #include "RSDK/Dev/CTR/DevTools.hpp"
@@ -201,6 +202,9 @@ int32 RSDK::RunRetroEngine(int32 argc, char *argv[])
 #endif
     }
 
+#if RETRO_NETPLAY
+    NetPlay::Init();
+#endif
     InitCache(ENABLE_STATIC_CACHE);
     RenderDevice::InitFPSCap();
 #if RETRO_PLATFORM == RETRO_3DS && MANIA_DEV_TOOLS
@@ -287,6 +291,7 @@ int32 RSDK::RunRetroEngine(int32 argc, char *argv[])
             }
 #endif
 
+            bool passRan = true;
             if (!engine.initialized || (engine.focusState & 1)) {
                 if (videoSettings.windowState != WINDOWSTATE_ACTIVE)
                     continue;
@@ -393,7 +398,16 @@ int32 RSDK::RunRetroEngine(int32 argc, char *argv[])
                         case 3: Legacy::v3::ProcessEngine(); break;
                     }
 #else
+#if RETRO_NETPLAY
+                    // A netplay match: a pass runs once both players' keys for it are here
+                    passRan = NetPlay::Gate();
+                    if (passRan) {
+                        ProcessEngine();
+                        NetPlay::AfterPass();
+                    }
+#else
                     ProcessEngine();
+#endif
 #endif
                 }
 
@@ -443,7 +457,8 @@ int32 RSDK::RunRetroEngine(int32 argc, char *argv[])
 
             {
                 DEV_STAGE(STAGE_FLIP);
-                RenderDevice::FlipScreen();
+                if (passRan)
+                    RenderDevice::FlipScreen();
             }
 #if RETRO_PLATFORM == RETRO_3DS && MANIA_DEV_TOOLS
             if (DevTools::FrameEnd())
@@ -459,6 +474,9 @@ int32 RSDK::RunRetroEngine(int32 argc, char *argv[])
     DEV_LOG("main loop ended: isRunning=%d", (int)RenderDevice::isRunning);
 
     // Shutdown
+#if RETRO_NETPLAY
+    NetPlay::Shutdown();
+#endif
 #if RETRO_PLATFORM == RETRO_3DS && MANIA_DEV_TOOLS
     DevTools::Shutdown(); // the FTP thread ends before the services under it go
 #elif RETRO_PLATFORM == RETRO_3DS
