@@ -43,7 +43,7 @@ repository's `NETPLAY_TURN` secret for the releases. Anyone can then dig the acc
 
 ### Building it on Windows
 
-Get the source with `git clone --recurse-submodules` (GitHub's ZIP lacks a part of it) and double-click **`compile-cia.bat`**. It says what is
+Get the source with `git clone --recurse-submodules https://github.com/xxlplay37/SNCM-Online.git` (GitHub's ZIP lacks a part of it) and double-click **`compile-cia.bat`**. It says what is
 missing (devkitPro), fetches the 3DS libraries and makes `SonicMania-online.cia`. `compile-cia.bat dev` makes the build with the
 log and the FTP server.
 

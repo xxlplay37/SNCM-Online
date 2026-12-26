@@ -277,3 +277,6 @@ __pycache__/
 /compile-cia.log
 # The TURN account (build_3ds.sh)
 /turn.txt
+
+# Local things that are not the project: builds, notes, the old copies
+/_local/

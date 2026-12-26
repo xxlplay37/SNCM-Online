@@ -15,7 +15,7 @@ The bottom screen's ONLINE tab links two consoles and runs a match on both:
 **State (2026-12-26):** played by this branch's owner, a New 3DS with an emulator: Wi-Fi good. INTERNET: the consoles meet, and link in
 one home; on two networks a router blocked the way. The crossing of a strict router
 then linked a New 3DS on a 5G phone line (host) with a PC behind a home router; the other way round failed, for the reason in 5 below,
-mended since and not back on a console yet. TURN has only run on a PC.
+and works since. TURN has only run on a PC.
 Not tried: LOCAL WIRELESS, two real consoles, an Old 3DS.
 
 ## How it works
