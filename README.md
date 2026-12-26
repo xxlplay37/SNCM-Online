@@ -14,6 +14,17 @@ described below. The online mode is young: see [what has been tried](docs/netpla
 * **VERSUS**: a race to the signpost, each player on their own screen.
 * **CO-OP**: the game together, the second player as the sidekick. The camera follows the host.
 
+The new **ONLINE** tab of the bottom screen:
+
+| | | |
+|:---:|:---:|:---:|
+| ![ONLINE tab: local wireless, same Wi-Fi or internet](docs/images/3ds-online-menu.png) | ![INTERNET: peer to peer or a dedicated server](docs/images/3ds-online-internet.png) | ![The host's room code](docs/images/3ds-online-code.png) |
+| Pick how to connect | Internet: nothing to set up | The host gets a room code |
+| ![Typing the room code](docs/images/3ds-online-join.png) | ![The lobby in VERSUS](docs/images/3ds-online-lobby.png) | ![The lobby in CO-OP](docs/images/3ds-online-lobby-coop.png) |
+| The other player types it | VERSUS: a race | CO-OP: the game together |
+
+<sub>Pictures drawn on a PC by the menu's own code, with example names and codes; the console's font differs slightly.</sub>
+
 ### Playing online
 
 1. Both consoles need **the same version of this port and the same `Data.rsdk`**. An emulator can play with a console, not
