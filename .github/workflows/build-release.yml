@@ -191,6 +191,8 @@ jobs:
           # The previous release of ours, of any kind: the decompilation's own tags (v1.0.0, v1.1.0) are not.
           PREV=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --match '3ds-v[0-9]*.[0-9]*.[0-9]*' \
                  --match 'vita-v[0-9]*.[0-9]*.[0-9]*' --exclude v1.0.0 --exclude v1.1.0 "HEAD^" 2>/dev/null || true)
+          # This repository has none of the main project's tags: its first release starts from their v0.5.16.
+          PREV="${PREV:-154ffbf}"
           RANGE="${PREV:+${PREV}..}HEAD"
           if [ ! -f "docs/release-notes/${TAG}.md" ]; then
             echo "::warning::docs/release-notes/${TAG}.md is missing: the updater will show the commit list for ${TAG}"
