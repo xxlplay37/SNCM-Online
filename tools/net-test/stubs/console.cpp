@@ -25,6 +25,7 @@ static bool Take(Connector &c) { c.link = hooks->Link(), c.sid = hooks->Sid(); r
 bool HostLan(Connector &c) { return Take(c); }
 bool JoinLan(Connector &c) { return Take(c); }
 bool Internet(Connector &c, bool) { return Take(c); }
+bool Server(Connector &c, bool) { return Take(c); }
 void MakeCode(char *o) { strcpy(o, "ABCDEFGH"); }
 }
 

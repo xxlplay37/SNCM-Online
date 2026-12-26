@@ -36,6 +36,10 @@ Way sWay;
 bool sHost;
 const char *sStatus = "";
 
+char sServer[SERVER_MAX + 1];
+bool sUseServer;
+const char kServerFile[] = "sdmc:/3ds/Sonic Mania 3DS/netplay-server.txt"; // the address, then "server" or "p2p"
+
 NetLink::Connector sConn;
 Thread sThread;
 volatile bool sThreadDone, sThreadOk;
@@ -109,7 +113,7 @@ void ConnectThread(void *)
     switch (sWay) {
         case WAY_WIRELESS: ok = sHost ? NetLink::HostUds(sConn) : NetLink::JoinUds(sConn); break;
         case WAY_WIFI: ok = sHost ? NetLink::HostLan(sConn) : NetLink::JoinLan(sConn); break;
-        default: ok = NetLink::Internet(sConn, sHost); break;
+        default: ok = NetPlay::UseServer() ? NetLink::Server(sConn, sHost) : NetLink::Internet(sConn, sHost); break;
     }
     sThreadOk = ok;
     __sync_synchronize();
@@ -150,13 +154,8 @@ void Connect(Way way, bool host, const char *code)
             NetLink::MakeCode(sConn.code);
         else if (code)
             snprintf(sConn.code, sizeof(sConn.code), "%s", code);
-        // A relay for the routers nothing else gets through (tools/relay), when the player has one: a line, "name[:port]"
         if (way == WAY_INTERNET)
-            if (FILE *f = fopen("sdmc:/3ds/Sonic Mania 3DS/netplay-relay.txt", "r")) {
-                if (fscanf(f, "%63s", sConn.relay) != 1)
-                    sConn.relay[0] = 0;
-                fclose(f);
-            }
+            strcpy(sConn.relay, sServer);
     }
     sThreadDone = sThreadOk = false;
     s32 prio                = 0x30;
@@ -445,7 +444,41 @@ void Dropped()
 
 // ---------------------------------------------------------------- the bottom screen
 
-void NetPlay::Init() { PortGame_NetBoot(); }
+void NetPlay::Init()
+{
+    PortGame_NetBoot();
+    if (FILE *f = fopen(kServerFile, "r")) {
+        char way[8] = "";
+        if (fscanf(f, "%63s %7s", sServer, way) < 1)
+            sServer[0] = 0;
+        fclose(f);
+        if (!strcmp(sServer, "-")) // none
+            sServer[0] = 0;
+        sUseServer = strcmp(way, "p2p") != 0; // a line written by hand on a PC: the address alone will do
+    }
+}
+
+static void SaveServer()
+{
+    if (FILE *f = fopen(kServerFile, "w")) {
+        fprintf(f, "%s\n%s\n", sServer[0] ? sServer : "-", sUseServer ? "server" : "p2p");
+        fclose(f);
+    }
+}
+
+const char *NetPlay::Server() { return sServer; }
+bool NetPlay::UseServer() { return sUseServer && sServer[0]; }
+void NetPlay::SetServer(const char *address)
+{
+    snprintf(sServer, sizeof(sServer), "%s", address);
+    sUseServer = sServer[0] != 0;
+    SaveServer();
+}
+void NetPlay::SetUseServer(bool on)
+{
+    sUseServer = on && sServer[0];
+    SaveServer();
+}
 
 Phase NetPlay::GetPhase() { return sPlaying ? PLAYING : sPhase; }
 const char *NetPlay::Status() { return sPhase == CONNECTING && !sLink ? sConn.status : sStatus; }

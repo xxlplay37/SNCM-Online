@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""python3 tools/relay/test_relay.py"""
+"""python3 tools/server/test_server.py"""
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from relay import HEAD, JOIN, JOINED, KNOCK_SIZE, MAGIC, PER_SECOND, SILENT, Relay
+from server import HEAD, JOIN, JOINED, KNOCK_SIZE, MAGIC, PER_SECOND, SILENT, Relay
 
 
 def join(room):
@@ -31,4 +31,4 @@ r.forget(3 + SILENT)
 assert b not in r.peers and c not in r.peers and list(r.rooms) == [7]
 r.packet(join(9), a, 4 + SILENT)  # a new room for a known console
 assert list(r.rooms) == [9]
-print("relay: PASSED")
+print("server: PASSED")

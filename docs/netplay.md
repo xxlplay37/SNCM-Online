@@ -66,11 +66,14 @@ A match ends when the game goes to a "Presentation" scene other than Continue (m
 4. Both consoles knock at every address the other may have: public, opened, local when behind one router, the next ports of a
    strict router (many hand them out in order), and wherever the other's knocks came from. The first answer is the link; the way
    round through the router waits 1.5 s for a nearer one.
-5. A **relay**, when one side knows one (`netplay-relay.txt`: "name[:port]"), takes over after 6 s without a direct link. It is
-   `tools/relay/relay.py`, for whoever wants to run it: there is no public one, and the brokers are not used as one (60 packets a
-   second is not what they are offered for).
+5. When a dedicated server is filled in but peer to peer is chosen, it is the way out after 6 s without a direct link.
 
-Without a relay, a strict router with random ports against a port-filtering or strict one cannot be crossed; the tab says so.
+Without it, a strict router with random ports against a port-filtering or strict one cannot be crossed; the tab says so.
+
+**Dedicated server** (`Server` in `Net/NetUdp.cpp`, `tools/server/server.py`): the consoles join a room, whose number is made from the
+code, and the server hands their packets to each other. No STUN, broker or port opening then. The address and the choice are kept in
+`netplay-server.txt` ("name[:port]", then `server` or `p2p`). There is no public server.
+
 `tools/net-test/nat.cpp` runs the real code through every pair. Each player can learn the other's IP address.
 
 ## What can go wrong between two matches
@@ -90,6 +93,7 @@ waiting for the other for good (each comes from a deadlock the tests found):
   (speed, how late keys act, freezes); **two whole consoles** (`netplay.cpp`: the real `NetPlay.cpp` around a pretend game)
   through hundreds of sessions of loads, losses, HOME menu, stutters, drifts and players who start and leave at the worst moment,
   every pass compared; the internet link through every pair of routers
-  (`NAT_ONLY=n NAT_LOG=1` for one of them); the relay; the real sockets. `SESSIONS=10000` for a long run, `internet` for the room code. Run it after any
+  (`NAT_ONLY=n NAT_LOG=1` for one of them); the real sockets, with the
+  real dedicated server too. `SESSIONS=10000` for a long run, `internet` for the room code. Run it after any
   change under `Net/`. It knows nothing of the game's own logic: a drift there only shows on consoles (`OUT OF STEP`).
 - `tools/site.sh NET`: phase, peer, ping, delay, passes, waits. `tools/site.sh "TOUCH x y"` drives the tab.

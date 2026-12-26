@@ -122,8 +122,13 @@ static void Outside(World &w, End from, End to, const std::string &data) // a pa
         if (data.size() == 24 && data[2] == 5) { // K_JOIN
             bool known = false;
             for (End &e : w.relayed) known |= e == from;
-            if (!known && w.relayed.size() < 2)
+            if (!known && w.relayed.size() >= 2)
+                return;
+            if (!known)
                 w.relayed.push_back(from);
+            std::string a = data;
+            a[2]          = 6; // K_JOINED
+            Outside(w, to, from, a);
             return;
         }
         for (size_t i = 0; i < w.relayed.size(); ++i)
@@ -368,7 +373,7 @@ struct Case {
     std::string name;
     Kind a, b;
     int port = 0; // whose router opens ports: bit 0 the host's, bit 1 the guest's (NAT-PMP); bit 2: the host's, by UPnP
-    bool relay = false, sameHome = false, noStun = false;
+    bool relay = false, sameHome = false, noStun = false, server = false;
     int expect = 1; // 1 linked, 0 not
     bool got = false;
     double ms = 0;
@@ -394,13 +399,16 @@ static void Run(Case &c)
     { me = &da; MakeCode(h.code); }
     strcpy(g.code, h.code);
     strcpy(h.name, "HOST"), strcpy(g.name, "GUEST");
+    w.relay |= c.server && c.expect;
+    if (c.server)
+        strcpy(h.relay, "relay.test:35018"), strcpy(g.relay, "relay.test");
     if (c.relay)
         strcpy(h.relay, "relay.test"); // one of them knows it
     bool ho = false, go = false, talk[2] = { false, false };
     const double t0 = Now();
     auto side = [&](Device *d, Connector &k, bool host, bool &ok, bool &heard) {
         me = d;
-        ok = Internet(k, host);
+        ok = c.server ? Server(k, host) : Internet(k, host);
         if (host)
             c.how = ok ? lastLog : k.status;
         if (!ok)
@@ -458,6 +466,13 @@ int main()
     c.sameHome = false, c.noStun = true, c.port = 0, c.expect = 0, c.name = "no STUN server answers";
     all.push_back(c);
     c.noStun = false, c.expect = 1, c.port = 4, c.a = PORT, c.b = STRICT_RANDOM, c.name = "port filter with UPnP / strict, random ports";
+    all.push_back(c);
+    c = Case();
+    c.server = true, c.a = c.b = STRICT_RANDOM, c.name = "dedicated server, both routers strict";
+    all.push_back(c);
+    c.a = c.b = PORT, c.sameHome = true, c.noStun = true, c.name = "dedicated server, both in one home";
+    all.push_back(c);
+    c.expect = 0, c.name = "dedicated server that is down";
     all.push_back(c);
     if (const char *only = getenv("NAT_ONLY")) // one of them, by its number
         all = { all[(size_t)atoi(only) % all.size()] };

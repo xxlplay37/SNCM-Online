@@ -4260,7 +4260,7 @@ enum {
     ON_KEY  = 820, // + the letter
     ON_FOUND = 860,
     ON_DEL = 870, ON_KEYBACK, ON_KEYJOIN, ON_CANCEL, ON_OK, ON_MODE, ON_ZONE_PREV, ON_ZONE_NEXT, ON_ACT, ON_ITEMS, ON_CHAR, ON_START, ON_LEAVE,
-    ON_LEAVEMATCH,
+    ON_LEAVEMATCH, ON_NET, ON_NETBACK, ON_P2P, ON_SERVER, ON_EDIT, ON_AKEY = 900, // + the character of the address
 };
 struct OnButton {
     float x, y, w, h;
@@ -4269,6 +4269,10 @@ struct OnButton {
     bool enabled;
 };
 static bool sKeypad;
+static bool sNetPage;                                // INTERNET's own page: the way (peer to peer or a server), host or join
+static bool sAddrPad;                                // the server's address being typed
+static char sAddr[NetPlay::SERVER_MAX + 1];
+static const char kAddrKeys[] = "1234567890qwertyuiopasdfghjkl-zxcvbnm.:"; // ten to a row
 static char sTyped[NetLink::CODE_LEN + 1];
 static const char *const kWayName[NetPlay::WAY_COUNT] = { "LOCAL WIRELESS", "SAME WI-FI", "INTERNET" };
 static const char *const kWayHint[NetPlay::WAY_COUNT] = { "SIDE BY SIDE, NO ROUTER", "BOTH ON THE SAME ROUTER", "ANYWHERE, WITH A ROOM CODE" };
@@ -4282,7 +4286,17 @@ static int OnlineButtons(OnButton out[48])
     const float top = HEADER_H + 4;
     switch (NetPlay::GetPhase()) {
         case NetPlay::OFF:
-            if (sKeypad) {
+            if (sAddrPad) {
+                static char keys[sizeof(kAddrKeys)][2];
+                for (int i = 0; kAddrKeys[i]; ++i) {
+                    keys[i][0] = kAddrKeys[i];
+                    add(6 + (i % 10) * 31.0f, top + 56 + (i / 10) * 28.0f, 29, 26, ON_AKEY + i, keys[i]);
+                }
+                add(8, H - 34, 98, 28, ON_KEYBACK, "BACK");
+                add(111, H - 34, 98, 28, ON_DEL, "DELETE", sAddr[0] != 0);
+                add(214, H - 34, 98, 28, ON_KEYJOIN, "OK");
+            }
+            else if (sKeypad) {
                 static char keys[32][2];
                 for (int i = 0; i < 32; ++i) {
                     keys[i][0] = NetLink::kCodeChars[i];
@@ -4292,8 +4306,20 @@ static int OnlineButtons(OnButton out[48])
                 add(111, H - 34, 98, 28, ON_DEL, "DELETE", sTyped[0] != 0);
                 add(214, H - 34, 98, 28, ON_KEYJOIN, "JOIN", strlen(sTyped) == NetLink::CODE_LEN);
             }
+            else if (sNetPage) {
+                add(8, top + 22, 304, 40, ON_P2P, "");
+                add(8, top + 68, 228, 40, ON_SERVER, "");
+                add(242, top + 68, 70, 40, ON_EDIT, "EDIT");
+                add(8, H - 34, 98, 28, ON_NETBACK, "BACK");
+                add(111, H - 34, 98, 28, ON_HOST + NetPlay::WAY_INTERNET, "HOST");
+                add(214, H - 34, 98, 28, ON_JOIN + NetPlay::WAY_INTERNET, "JOIN");
+            }
             else
                 for (int w = 0; w < NetPlay::WAY_COUNT; ++w) {
+                    if (w == NetPlay::WAY_INTERNET) {
+                        add(158, top + 22 + w * 52, 154, 36, ON_NET, "PLAY ONLINE");
+                        continue;
+                    }
                     add(158, top + 22 + w * 52, 74, 36, ON_HOST + w, "HOST");
                     add(238, top + 22 + w * 52, 74, 36, ON_JOIN + w, "JOIN");
                 }
@@ -4355,16 +4381,43 @@ static void OnlineTap(int id)
         if (len < NetLink::CODE_LEN)
             sTyped[len] = NetLink::kCodeChars[id - ON_KEY], sTyped[len + 1] = 0;
     }
+    else if (id >= ON_AKEY && id < ON_AKEY + (int)sizeof(kAddrKeys) - 1) {
+        const size_t len = strlen(sAddr);
+        if (len < NetPlay::SERVER_MAX)
+            sAddr[len] = kAddrKeys[id - ON_AKEY], sAddr[len + 1] = 0;
+    }
     else if (id >= ON_FOUND && id < ON_FOUND + NetLink::FOUND_MAX)
         NetPlay::ChooseFound(id - ON_FOUND);
     else
         switch (id) {
+            case ON_NET: sNetPage = true; break;
+            case ON_NETBACK: sNetPage = false; break;
+            case ON_P2P: NetPlay::SetUseServer(false); break;
+            case ON_SERVER:
+                if (NetPlay::Server()[0]) {
+                    NetPlay::SetUseServer(true);
+                    break;
+                }
+                // none yet: straight to its address
+            case ON_EDIT:
+                strcpy(sAddr, NetPlay::Server());
+                sAddrPad = true;
+                break;
             case ON_DEL:
-                if (sTyped[0])
+                if (sAddrPad) {
+                    if (sAddr[0])
+                        sAddr[strlen(sAddr) - 1] = 0;
+                }
+                else if (sTyped[0])
                     sTyped[strlen(sTyped) - 1] = 0;
                 break;
-            case ON_KEYBACK: sKeypad = false; break;
+            case ON_KEYBACK: sKeypad = sAddrPad = false; break;
             case ON_KEYJOIN:
+                if (sAddrPad) {
+                    sAddrPad = false;
+                    NetPlay::SetServer(sAddr); // (empty: no server any more)
+                    break;
+                }
                 sKeypad = false;
                 NetPlay::Join(NetPlay::WAY_INTERNET, sTyped);
                 break;
@@ -4414,9 +4467,22 @@ static void DrawOnlineTab()
     char line[96];
     const NetPlay::Phase phase = NetPlay::GetPhase();
     if (phase != NetPlay::OFF)
-        sKeypad = false;
+        sKeypad = sAddrPad = false;
     switch (phase) {
         case NetPlay::OFF:
+            if (sAddrPad) {
+                Text(Tr("THE SERVER'S ADDRESS"), W / 2.0f, top + 2, 0.45f, T().label, C2D_AlignCenter, 0.33f);
+                Panel(8, top + 20, 0.3f, W - 16, 30, T().boxEdge, T().boxFill, 1);
+                // The end of a long one, where the typing goes on
+                const size_t len = strlen(sAddr);
+                snprintf(line, sizeof(line), "%s%s_", len > 32 ? "..." : "", sAddr + (len > 32 ? len - 30 : 0));
+                Text(line, 14, top + 28, 0.5f, T().text, 0, 0.33f);
+                break;
+            }
+            if (sNetPage && !sKeypad) {
+                Text(Tr("INTERNET"), W / 2.0f, top + 1, 0.5f, T().accent, C2D_AlignCenter, 0.33f);
+                break; // the two ways are written over their buttons, below
+            }
             if (sKeypad) {
                 Text(Tr("TYPE THE HOST'S ROOM CODE"), W / 2.0f, top + 2, 0.45f, T().label, C2D_AlignCenter, 0.33f);
                 const size_t len = strlen(sTyped);
@@ -4451,7 +4517,7 @@ static void DrawOnlineTab()
             }
             if (NetPlay::GetWay() == NetPlay::WAY_INTERNET) {
                 static const char *const kRouter[] = { "", "STRICT", "NORMAL", "OPEN" };
-                const int router = NetPlay::Router();
+                const int router = NetPlay::UseServer() ? 0 : NetPlay::Router();
                 if (router > 0 && router < 4) {
                     snprintf(line, sizeof(line), "%s: %s", Tr("YOUR ROUTER"), Tr(kRouter[router]));
                     Text(line, W / 2.0f, top + 33, 0.38f, router == NetLink::ROUTER_STRICT ? Rgb(240, 200, 80) : Rgb(110, 220, 130), C2D_AlignCenter, 0.33f);
@@ -4462,7 +4528,7 @@ static void DrawOnlineTab()
                     snprintf(line, sizeof(line), "%.4s %.4s", NetPlay::Code(), NetPlay::Code() + 4);
                     Text(line, W / 2.0f, top + 68, 1.1f, Rgb(255, 255, 255), C2D_AlignCenter, 0.33f);
                 }
-                Text(Tr("GIVE THE CODE ONLY TO WHO YOU PLAY WITH: THE CONSOLES LEARN EACH OTHER'S IP ADDRESS"), W / 2.0f, H - 72, 0.38f, T().footer,
+                Text(Tr(NetPlay::UseServer() ? "BOTH PLAYERS MUST CHOOSE THE SAME SERVER" : "GIVE THE CODE ONLY TO WHO YOU PLAY WITH: THE CONSOLES LEARN EACH OTHER'S IP ADDRESS"), W / 2.0f, H - 72, 0.38f, T().footer,
                      C2D_AlignCenter | C2D_WordWrap, 0.33f, W - 30);
             }
             break;
@@ -4509,6 +4575,16 @@ static void DrawOnlineTab()
     for (int i = 0; i < n; ++i) {
         const bool pressed = sPressed == b[i].id;
         const bool yes = b[i].id == ON_START || b[i].id == ON_KEYJOIN;
+        if (b[i].id == ON_P2P || b[i].id == ON_SERVER) { // a choice: the one in use lit, two lines in each
+            const bool server = b[i].id == ON_SERVER, on = NetPlay::UseServer() == server;
+            const u32 good = Rgb(110, 220, 130);
+            Panel(b[i].x, b[i].y, 0.3f, b[i].w, b[i].h, pressed ? T().pressEdge : on ? good : T().cellEdge, pressed ? T().pressFill : T().cellFill, 1);
+            snprintf(line, sizeof(line), "%s%s", on ? "> " : "", Tr(server ? "DEDICATED SERVER" : "PEER TO PEER"));
+            Text(line, b[i].x + 8, b[i].y + 5, 0.46f, on ? good : T().text, 0, 0.33f);
+            const char *under = !server ? Tr("CONSOLE TO CONSOLE, NOTHING TO SET UP") : NetPlay::Server()[0] ? NetPlay::Server() : Tr("NONE: TOUCH TO TYPE ITS ADDRESS");
+            TextFit(under, b[i].x + 8, b[i].y + 22, 0.38f, T().label, b[i].w - 16, 0.33f);
+            continue;
+        }
         Button(b[i].x, b[i].y, b[i].w, b[i].h, b[i].label, pressed, yes && b[i].enabled ? Rgb(110, 220, 130) : T().cellEdge, b[i].enabled ? T().text : T().dim, 0.3f);
     }
 }

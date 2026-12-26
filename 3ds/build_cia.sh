@@ -9,13 +9,13 @@ fi
 APP_NAME="Sonic Mania"
 APP_AUTH="tinaut1986, SaturnSH2x2, Rubberduckycooly"
 
-# The committed bannertool and makerom are Linux programs (the release workflow's). On Windows: devkitPro's
-# bannertool.exe, and the fixed makerom of ../tools/fetch-makerom.sh (devkitPro's makerom.exe drops the minor version).
+# The committed bannertool and makerom are Linux programs (the release workflow's). On Windows: the
+# bannertool.exe of ../tools/fetch-bannertool.sh, and the fixed makerom of ../tools/fetch-makerom.sh (devkitPro's makerom.exe drops the minor version).
 BANNERTOOL=./bannertool
 MAKEROM=./makerom
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*)
-        BANNERTOOL="${DEVKITPRO:-/opt/devkitpro}/tools/bin/bannertool.exe"
+        BANNERTOOL=$(sh ../tools/fetch-bannertool.sh) || exit 1
         MAKEROM=$(sh ../tools/fetch-makerom.sh) || exit 1
         ;;
 esac

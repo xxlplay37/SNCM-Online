@@ -213,7 +213,7 @@ int TcpConnect(const Addr &to, uint32_t ms, const volatile bool &cancel)
 // ---------------------------------------------------------------- the link
 
 enum { KNOCK_MAGIC = 0x4B53 };
-enum KnockType : uint8_t { K_KNOCK = 1, K_ANSWER, K_WHO, K_HERE, K_JOIN, K_JOINED }; // the last two: with a relay (tools/relay)
+enum KnockType : uint8_t { K_KNOCK = 1, K_ANSWER, K_WHO, K_HERE, K_JOIN, K_JOINED }; // the last two: with a relay (tools/server)
 struct Knock {
     uint16_t magic;
     uint8_t type, pad;
@@ -967,6 +967,78 @@ void NetLink::MakeCode(char out[CODE_LEN + 1])
     out[CODE_LEN] = 0;
 }
 
+namespace
+{
+bool FindServer(const char *text, Addr *out) // "name[:port]"
+{
+    char name[64];
+    snprintf(name, sizeof(name), "%s", text);
+    char *colon = strchr(name, ':');
+    if (colon)
+        *colon = 0;
+    const unsigned long port = colon ? strtoul(colon + 1, NULL, 10) : 35018;
+    *out                     = MakeAddr(0, 0);
+    return name[0] && port && port < 65536 && Lookup(name, (uint16_t)port, out);
+}
+} // namespace
+
+bool NetLink::Server(Connector &c, bool host)
+{
+    c.status = "CONNECTING TO THE SERVER...";
+    Addr server;
+    if (!FindServer(c.relay, &server)) {
+        NET_LOG("server: no such address");
+        c.status = "THE SERVER'S ADDRESS IS NOT FOUND";
+        return false;
+    }
+    const int fd = UdpSocket(0);
+    if (fd < 0) {
+        c.status = "CANNOT OPEN THE NETWORK";
+        return false;
+    }
+    const Room room(c.code);
+    const uint32_t started = NowMs();
+    uint32_t heard = started, asked = started - 1000;
+    bool in        = false;
+    while (!c.cancel) {
+        const uint32_t now = NowMs();
+        if (now - asked >= 250) {
+            asked = now;
+            SendKnock(fd, server, K_JOIN, room.sid);
+            SendKnock(fd, server, K_KNOCK, room.sid); // handed to the other console, once it is there
+        }
+        uint8_t buf[PACKET_MAX];
+        Addr from;
+        Knock k;
+        int n;
+        while ((n = RecvFrom(fd, &from, buf, sizeof(buf))) > 0) {
+            if (!Same(from, server) || !IsKnock(buf, n, &k) || k.sid != room.sid)
+                continue;
+            heard = now;
+            if (!in) {
+                in       = true;
+                c.status = host ? "WAITING FOR THE OTHER PLAYER..." : "LOOKING FOR THE HOST...";
+                NET_LOG("server: in the room");
+            }
+            if (k.type == K_KNOCK)
+                SendKnock(fd, server, K_ANSWER, room.sid);
+            else if (k.type == K_ANSWER) {
+                NET_LOG("linked, through the server");
+                return Linked(c, fd, server, room.sid, server);
+            }
+        }
+        const char *fail = now - heard >= 8000 ? "THE SERVER DOES NOT ANSWER" : !host && now - started >= 60000 ? "NO HOST WITH THIS CODE" : NULL;
+        if (fail) {
+            NET_LOG("server: %s", fail);
+            c.status = fail;
+            break;
+        }
+        SleepMs(10);
+    }
+    close(fd);
+    return false;
+}
+
 bool NetLink::Internet(Connector &c, bool host)
 {
     c.status = "CONNECTING TO THE INTERNET...";
@@ -1005,18 +1077,8 @@ bool NetLink::Internet(Connector &c, bool host)
     if (!stun->Servers())
         fail = "NO INTERNET CONNECTION";
     Addr relay = MakeAddr(0, 0);
-    if (c.relay[0]) {
-        char name[sizeof(c.relay)];
-        snprintf(name, sizeof(name), "%s", c.relay);
-        char *colon = strchr(name, ':');
-        if (colon)
-            *colon = 0;
-        const unsigned port = colon ? (unsigned)strtoul(colon + 1, NULL, 10) : 35018;
-        if (port && port < 65536 && Lookup(name, (uint16_t)port, &relay))
-            NET_LOG("relay found");
-        else
-            relay = MakeAddr(0, 0);
-    }
+    if (c.relay[0] && FindServer(c.relay, &relay))
+        NET_LOG("a server to fall back on");
     PortOpener opener = { c.cancel, localIp, localPort };
     const uint16_t open = fail || c.cancel ? 0 : opener.Open();
     c.router            = open ? ROUTER_OPEN : !stun->ip ? ROUTER_UNKNOWN : stun->Strict() ? ROUTER_STRICT : ROUTER_NORMAL;

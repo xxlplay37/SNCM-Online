@@ -23,7 +23,14 @@ $CXX $PLAIN -I stubs netplay.cpp -o "$OUT/netplay" -ldl
 "$OUT/netplay" "$OUT/a.so" "$OUT/b.so" "${SESSIONS:-300}"
 $CXX $FLAGS nat.cpp -o "$OUT/nat"
 "$OUT/nat"
-if command -v python3 > /dev/null; then python3 ../relay/test_relay.py; fi
 $CXX $FLAGS sockets.cpp $NET/NetLink.cpp $NET/NetUdp.cpp -o "$OUT/sockets"
 "$OUT/sockets"
+if command -v python3 > /dev/null; then # the dedicated server, the real one
+    python3 ../server/test_server.py
+    python3 ../server/server.py --port 35919 > /dev/null &
+    SERVER=$!
+    sleep 1
+    "$OUT/sockets" server 127.0.0.1:35919 || { kill $SERVER; exit 1; }
+    kill $SERVER
+fi
 [ "${1:-}" != internet ] || "$OUT/sockets" internet

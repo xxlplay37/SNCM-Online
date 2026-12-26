@@ -271,3 +271,7 @@ tools/memtrap/out/
 RSDKv5/RSDK/Dev/CTR/PortVersion.h
 RSDKv5/RSDK/Dev/CTR/UpdateCa.inc
 __pycache__/
+
+# compile-cia.bat
+/SonicMania-online*.cia
+/compile-cia.log

@@ -15,11 +15,22 @@ described below. The online mode is young: see [what has been tried](docs/netpla
    LOCAL WIRELESS, SAME WI-FI (pick the game in the list) or INTERNET (type the host's room code).
 3. The host picks the mode, the zone and the act, each player a character, and the host starts.
 
-Over the internet the consoles talk to each other directly: each player can learn the other's IP address, so give the code
-only to who you play with. To find each other they use public STUN servers and a public MQTT broker, which gets the two
-addresses encrypted with the code; the console may also ask the router to let its port in for two hours (UPnP or NAT-PMP).
-When both routers are too strict for that, one player can run the small [relay](tools/relay/relay.py) on a reachable machine and
-write its address in `netplay-relay.txt`, in the game's folder on the SD card.
+INTERNET > PLAY ONLINE offers two ways; both players choose the same one, then share a room code:
+
+* **PEER TO PEER**: console to console, nothing to install and no router setting to change. It works between most homes. To find
+  each other the consoles use public services (STUN servers, and an MQTT broker that gets the two addresses encrypted with the
+  code), and they may ask the router for a port for two hours (UPnP or NAT-PMP). Each player can learn the other's IP address, so
+  give the code only to who you play with. Two very strict connections (shared from phones, for instance) cannot do without a server.
+* **DEDICATED SERVER**: everything goes through a server you or a friend run ([`tools/server`](tools/server/server.py), a small Python
+  program; `start-server.bat` on Windows), and no other service. Type its address in the ONLINE tab, or as the only line of
+  `netplay-server.txt` in the game's folder on the SD card. Any router lets it through on the players' side; the server itself must
+  be reachable: a small rented machine, or a PC whose router sends UDP port 35018 to it.
+
+### Building it on Windows
+
+Get the source with `git clone --recurse-submodules` (GitHub's ZIP lacks a part of it) and double-click **`compile-cia.bat`**. It says what is
+missing (devkitPro), fetches the 3DS libraries and makes `SonicMania-online.cia`. `compile-cia.bat dev` makes the build with the
+log and the FTP server.
 
 ---
 

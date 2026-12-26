@@ -1,4 +1,5 @@
 - Two players: the new ONLINE tab links two consoles over local wireless, the same Wi-Fi or the internet (with a room code).
 - VERSUS: a race to the signpost, each player on their own screen. CO-OP: the game together, the second player as the sidekick.
+- Internet play is peer to peer, or through a dedicated server when you type its address.
 - Both consoles need this same version and the same Data.rsdk. Nothing is saved during a match.
 - This is the first version with it: local wireless has not been tried on real consoles yet.

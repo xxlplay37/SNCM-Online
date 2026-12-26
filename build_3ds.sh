@@ -30,6 +30,7 @@ esac
 # (core.symlinks=false) leaves a text file holding that path: build from the path then.
 GAME_DIR=Game
 [ -f Game ] && GAME_DIR=$(tr -d '\r\n' < Game)
+[ -f "$GAME_DIR/Game.c" ] || GAME_DIR=dependencies/Sonic-Mania-Decompilation/SonicMania # a link this system cannot follow (made by WSL)
 [ -f "$GAME_DIR/Game.c" ] || {
     echo "build_3ds.sh: no game logic in $GAME_DIR; run: git submodule update --init --recursive" >&2
     exit 1

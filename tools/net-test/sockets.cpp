@@ -65,7 +65,8 @@ int main(int argc, char **argv)
     Sha256().Add("abc", 3).End(d);
     CHECK(d[0] == 0xba && d[1] == 0x78 && d[2] == 0x16 && d[31] == 0xad);
 
-    const bool internet = argc > 1 && !strcmp(argv[1], "internet");
+    const bool server   = argc > 2 && !strcmp(argv[1], "server"); // and its address
+    const bool internet = server || (argc > 1 && !strcmp(argv[1], "internet"));
     Connector h{}, g{};
     h.chosen = g.chosen = -1;
     strcpy(h.name, "HOST");
@@ -75,13 +76,15 @@ int main(int argc, char **argv)
     if (internet) {
         MakeCode(h.code);
         strcpy(g.code, h.code);
-        printf("internet, code %s\n", h.code);
+        if (server)
+            snprintf(h.relay, sizeof(h.relay), "%s", argv[2]), snprintf(g.relay, sizeof(g.relay), "%s", argv[2]);
+        printf("%s, code %s\n", server ? "dedicated server" : "internet", h.code);
     }
     else
         puts("same Wi-Fi");
     const uint32_t t0 = Ms();
     std::thread a([&] {
-        hok = internet ? Internet(h, true) : HostLan(h);
+        hok = server ? Server(h, true) : internet ? Internet(h, true) : HostLan(h);
         printf("  host : %s after %u ms (%s)\n", hok ? "linked" : "not linked", Ms() - t0, h.status);
         if (hok)
             hs = Play(h, true);
@@ -93,7 +96,7 @@ int main(int argc, char **argv)
                 printf("  guest: found \"%s\"\n", g.found[0].name);
                 g.chosen = 0;
             }).detach();
-        gok = internet ? Internet(g, false) : JoinLan(g);
+        gok = server ? Server(g, false) : internet ? Internet(g, false) : JoinLan(g);
         printf("  guest: %s after %u ms (%s)\n", gok ? "linked" : "not linked", Ms() - t0, g.status);
         if (gok)
             gs = Play(g, false);

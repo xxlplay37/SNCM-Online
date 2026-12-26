@@ -18,6 +18,7 @@ namespace NetPlay
 #if RETRO_NETPLAY
 
 enum Way { WAY_WIRELESS, WAY_WIFI, WAY_INTERNET, WAY_COUNT };
+enum { SERVER_MAX = 63 };
 enum Phase { OFF, CONNECTING, LOBBY, PLAYING, FAILED };
 
 // The game's zones, in its own order (ZONE_GHZ..ZONE_TMZ)
@@ -68,6 +69,12 @@ bool PlusHere();           // both consoles have Plus on
 bool Starting();
 // How long the pass has been waiting for the other console (ms); 0 when it runs
 unsigned WaitingMs();
+
+// INTERNET: through a dedicated server (tools/server) when one is filled in and chosen, else peer to peer. Kept on the SD card.
+const char *Server(); // "name[:port]", empty: none
+void SetServer(const char *address);
+bool UseServer();
+void SetUseServer(bool on);
 
 void Host(Way way);
 void Join(Way way, const char *code = NULL);

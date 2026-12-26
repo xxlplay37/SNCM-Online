@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""A relay for Sonic Mania 3DS netplay, for the pairs of routers that no direct connection gets through.
+"""The dedicated server for Sonic Mania 3DS netplay: both consoles talk to it, so no router is in the way.
 
-    python3 relay.py [--port 35018] [--rooms 200]
+    python3 server.py [--port 35018] [--rooms 200]
 
 Run it on a machine both consoles can reach (a small server, or a PC with this UDP port forwarded to it), and write its
-address in "netplay-relay.txt" in "sdmc:/3ds/Sonic Mania 3DS/" on one of the consoles: "example.org" or "1.2.3.4:35018".
-The consoles still connect directly whenever they can.
+address on both consoles: ONLINE > PLAY ONLINE > DEDICATED SERVER ("example.org" or "1.2.3.4:35018"; it is kept in
+"netplay-server.txt" in "sdmc:/3ds/Sonic Mania 3DS/"). Windows: start-server.bat.
 
 It hands the packets of the two consoles of a room to each other and reads nothing of them but their first eight bytes. A
 room is a number made from the players' code; it takes the first two addresses that ask for it and forgets the silent ones.
@@ -77,7 +77,7 @@ class Relay:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Relay for Sonic Mania 3DS netplay")
+    parser = argparse.ArgumentParser(description="Dedicated server for Sonic Mania 3DS netplay")
     parser.add_argument("--port", type=int, default=35018)
     parser.add_argument("--rooms", type=int, default=200, help="at most this many at once")
     args = parser.parse_args()
@@ -85,7 +85,7 @@ def main():
     sock.bind(("", args.port))
     sock.settimeout(5)
     relay = Relay(args.rooms)
-    print("relay on UDP port %d" % args.port, flush=True)
+    print("server on UDP port %d" % args.port, flush=True)
     swept = shown = 0
     while True:
         try:
