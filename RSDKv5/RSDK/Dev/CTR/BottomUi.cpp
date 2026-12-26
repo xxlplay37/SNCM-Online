@@ -4517,18 +4517,21 @@ static void DrawOnlineTab()
             }
             if (NetPlay::GetWay() == NetPlay::WAY_INTERNET) {
                 static const char *const kRouter[] = { "", "STRICT", "NORMAL", "OPEN" };
-                const int router = NetPlay::UseServer() ? 0 : NetPlay::Router();
+                const bool server = NetPlay::UseServer() && !NetPlay::ServerMissing();
+                const int router = server ? 0 : NetPlay::Router();
                 if (router > 0 && router < 4) {
                     snprintf(line, sizeof(line), "%s: %s", Tr("YOUR ROUTER"), Tr(kRouter[router]));
                     Text(line, W / 2.0f, top + 33, 0.38f, router == NetLink::ROUTER_STRICT ? Rgb(240, 200, 80) : Rgb(110, 220, 130), C2D_AlignCenter, 0.33f);
                 }
+                if (NetPlay::ServerMissing())
+                    TextFit(Tr("NO ANSWER FROM THE SERVER: PEER TO PEER"), 20, H - 48, 0.38f, Rgb(240, 200, 80), W - 40, 0.33f);
                 if (NetPlay::IsHost()) {
                     Panel(40, top + 48, 0.3f, W - 80, 62, T().boxEdge, T().boxFill, 1);
                     Text(Tr("ROOM CODE"), W / 2.0f, top + 52, 0.4f, T().label, C2D_AlignCenter, 0.33f);
                     snprintf(line, sizeof(line), "%.4s %.4s", NetPlay::Code(), NetPlay::Code() + 4);
                     Text(line, W / 2.0f, top + 68, 1.1f, Rgb(255, 255, 255), C2D_AlignCenter, 0.33f);
                 }
-                Text(Tr(NetPlay::UseServer() ? "BOTH PLAYERS MUST CHOOSE THE SAME SERVER" : "GIVE THE CODE ONLY TO WHO YOU PLAY WITH: THE CONSOLES LEARN EACH OTHER'S IP ADDRESS"), W / 2.0f, H - 72, 0.38f, T().footer,
+                Text(Tr(server ? "BOTH PLAYERS MUST CHOOSE THE SAME SERVER" : "GIVE THE CODE ONLY TO WHO YOU PLAY WITH: THE CONSOLES LEARN EACH OTHER'S IP ADDRESS"), W / 2.0f, H - 72, 0.38f, T().footer,
                      C2D_AlignCenter | C2D_WordWrap, 0.33f, W - 30);
             }
             break;

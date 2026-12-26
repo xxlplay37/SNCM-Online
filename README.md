@@ -23,7 +23,7 @@ INTERNET > PLAY ONLINE offers two ways; both players choose the same one, then s
   give the code only to who you play with. Two very strict connections (shared from phones, for instance) cannot do without a server.
 * **DEDICATED SERVER**: everything goes through a server you or a friend run ([`tools/server`](tools/server/server.py), a small Python
   program; `start-server.bat` on Windows), and no other service. Type its address in the ONLINE tab, or as the only line of
-  `netplay-server.txt` in the game's folder on the SD card. Any router lets it through on the players' side; the server itself must
+  `netplay-server.txt` in the game's folder on the SD card. When it does not answer, the consoles go peer to peer. Any router lets it through on the players' side; the server itself must
   be reachable: a small rented machine, or a PC whose router sends UDP port 35018 to it.
 
 ### Building it on Windows

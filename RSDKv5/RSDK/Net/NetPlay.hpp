@@ -74,6 +74,7 @@ unsigned WaitingMs();
 const char *Server(); // "name[:port]", empty: none
 void SetServer(const char *address);
 bool UseServer();
+bool ServerMissing(); // chosen, but it does not answer: this connection goes on without it
 void SetUseServer(bool on);
 
 void Host(Way way);

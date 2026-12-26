@@ -188,8 +188,10 @@ bool Lookup(const char *host, uint16_t port, Addr *out)
 int TcpConnect(const Addr &to, uint32_t ms, const volatile bool &cancel)
 {
     const int fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (fd < 0)
+    if (fd < 0) {
+        NET_LOG("tcp: no socket, error %d", errno);
         return -1;
+    }
     NonBlocking(fd);
     if (connect(fd, (const sockaddr *)&to, sizeof(to)) == 0)
         return fd;
@@ -198,14 +200,17 @@ int TcpConnect(const Addr &to, uint32_t ms, const volatile bool &cancel)
             pollfd pf = { fd, POLLOUT, 0 };
             if (poll(&pf, 1, 50) <= 0)
                 continue;
-            int error     = 0;
-            socklen_t len = sizeof(error);
-            if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len) == 0 && error && error != EINPROGRESS)
-                break;
             if (pf.revents & POLLOUT)
+                return fd; // (a refusal too, on some systems: the first send tells)
+            // Another event than the one asked for. Not SO_ERROR: on the 3DS it is a number of the console's own, which libctru
+            // does not translate, and a connection under way looked like a failure. A second connect says where it stands.
+            if (connect(fd, (const sockaddr *)&to, sizeof(to)) == 0 || errno == EISCONN)
                 return fd;
-            SleepMs(20); // (another event than the one asked for: poll comes back at once)
+            if (errno != EINPROGRESS && errno != EALREADY && errno != EWOULDBLOCK)
+                break;
+            SleepMs(20);
         }
+    NET_LOG("tcp: port %u, no connection, error %d", ntohs(to.sin_port), errno);
     close(fd);
     return -1;
 }
@@ -783,8 +788,10 @@ struct Mqtt {
     bool Open(const char *host, const char *topic, const volatile bool &cancel)
     {
         Addr a;
-        if (!Lookup(host, 1883, &a) || cancel)
+        if (!Lookup(host, 1883, &a) || cancel) {
+            NET_LOG("%s: no address", host);
             return false;
+        }
         fd = TcpConnect(a, 5000, cancel);
         if (fd < 0)
             return false;
@@ -815,6 +822,7 @@ struct Mqtt {
                 break;
             }
         }
+        NET_LOG("%s: no answer to our hello", host);
         Drop();
         return false;
     }
@@ -982,6 +990,16 @@ bool FindServer(const char *text, Addr *out) // "name[:port]"
 }
 } // namespace
 
+// No server there: the consoles try without it, the other one does the same
+static bool InsteadOfServer(Connector &c, bool host)
+{
+    NET_LOG("server: peer to peer instead");
+    c.noServer = true;
+    for (int i = 0; i < 250 && !c.cancel; ++i) SleepMs(10); // (time to read why)
+    c.relay[0] = 0;
+    return !c.cancel && Internet(c, host);
+}
+
 bool NetLink::Server(Connector &c, bool host)
 {
     c.status = "CONNECTING TO THE SERVER...";
@@ -989,7 +1007,7 @@ bool NetLink::Server(Connector &c, bool host)
     if (!FindServer(c.relay, &server)) {
         NET_LOG("server: no such address");
         c.status = "THE SERVER'S ADDRESS IS NOT FOUND";
-        return false;
+        return InsteadOfServer(c, host);
     }
     const int fd = UdpSocket(0);
     if (fd < 0) {
@@ -1036,7 +1054,7 @@ bool NetLink::Server(Connector &c, bool host)
         SleepMs(10);
     }
     close(fd);
-    return false;
+    return !in && !c.cancel && InsteadOfServer(c, host);
 }
 
 bool NetLink::Internet(Connector &c, bool host)
@@ -1086,8 +1104,7 @@ bool NetLink::Internet(Connector &c, bool host)
     if (!fail)
         up = OpenBrokers(broker, room.topic[host ? 0 : 1], c.cancel);
     NET_LOG("meeting servers: %d", up);
-    if (!fail && !up)
-        fail = "THE MEETING SERVERS DO NOT ANSWER";
+    uint32_t silent = NowMs(); // since when no meeting server is there: they are tried again, not given up at once
 
     Card::Body peer;
     memset(&peer, 0, sizeof(peer));
@@ -1095,9 +1112,13 @@ bool NetLink::Internet(Connector &c, bool host)
     Addr heard = MakeAddr(0, 0), direct = heard; // where the other side's packets come from; a way that works, the long way round
     uint32_t started = NowMs(), knocked = 0, published = started - 2000, asked = started, met = 0, reopened = started, joined = started - 5000, spray = 0;
     if (!fail)
-        c.status = host ? "WAITING FOR THE OTHER PLAYER..." : "LOOKING FOR THE HOST...";
+        c.status = !up ? "THE MEETING SERVERS DO NOT ANSWER, TRYING AGAIN..." : host ? "WAITING FOR THE OTHER PLAYER..." : "LOOKING FOR THE HOST...";
     while (!fail && !ok && !c.cancel) {
         const uint32_t now = NowMs();
+        if (up)
+            silent = now;
+        else if (!haveMet && now - silent >= 90000)
+            fail = "THE MEETING SERVERS DO NOT ANSWER";
         // Our card, until the link is there; the guest gives up after a while (a wrong code finds nobody)
         if (now - published >= (haveMet ? 700u : 2000u)) {
             published = now;
@@ -1121,9 +1142,11 @@ bool NetLink::Internet(Connector &c, bool host)
                 up += broker[i].fd >= 0;
             }
         }
-        if (!up && now - reopened >= 5000) { // a host may wait for minutes: the brokers may hang up
+        if (!up && !havePeer && now - reopened >= 5000) { // a host may wait for minutes: the brokers may hang up
             reopened = now;
             up       = OpenBrokers(broker, room.topic[host ? 0 : 1], c.cancel);
+            if (up && !haveMet)
+                c.status = host ? "WAITING FOR THE OTHER PLAYER..." : "LOOKING FOR THE HOST...";
         }
         if (now - asked >= 10000) { // keeps the router's door open, and notices a new address
             asked = now;

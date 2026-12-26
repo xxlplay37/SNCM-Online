@@ -29,6 +29,7 @@ struct Connector {
     char code[CODE_LEN + 1]; // INTERNET: the host's is made by MakeCode, the guest types it
     char relay[64];          // INTERNET: "name[:port]" of a dedicated server (tools/server), empty: none. Server is all through it;
                              // Internet only falls back on it
+    volatile bool noServer;  // the dedicated server was not there: peer to peer after all
     volatile int router;     // INTERNET: a Router, once known
     char address[16];        // SAME WI-FI: this console's address, to show
     volatile bool cancel;
@@ -50,7 +51,8 @@ bool JoinLan(Connector &c);
 // way through their routers. The game itself never goes through a server.
 bool Internet(Connector &c, bool host);
 // Internet through a dedicated server (c.relay): both consoles only ever talk to it, which any router allows. The server puts
-// the two that know the same code together and hands their packets over; no other service is asked for anything.
+// the two that know the same code together and hands their packets over; no other service is asked for anything. A server that
+// is not there: peer to peer instead (noServer).
 bool Server(Connector &c, bool host);
 void MakeCode(char out[CODE_LEN + 1]);
 

@@ -11,10 +11,16 @@ if not defined PY (
     pause
     exit /b 1
 )
-echo On both consoles: ONLINE, PLAY ONLINE, DEDICATED SERVER, and this PC's address:
-ipconfig | findstr /i "IPv4"
-echo That one is for consoles in this home. From elsewhere, players need this PC's public address and its router must send
-echo UDP port 35018 here; a small rented server needs neither.
+rem Windows' firewall drops what the consoles send unless there is a rule for it: asked for once, with the usual question
+netsh advfirewall firewall show rule name="Sonic Mania 3DS server" >nul 2>nul
+if errorlevel 1 (
+    echo Windows is about to ask for permission: it is to let UDP port 35018 through its firewall, for this server only.
+    powershell -NoProfile -Command "Start-Process netsh -Verb RunAs -Wait -ArgumentList 'advfirewall firewall add rule name=\"Sonic Mania 3DS server\" dir=in action=allow protocol=UDP localport=35018'"
+)
+echo.
+echo On both consoles: ONLINE, PLAY ONLINE, DEDICATED SERVER, and the address written below.
+echo It works for consoles in this home. From elsewhere, players need this home's public address, and its router must
+echo send UDP port 35018 to this PC. A line appears here for each console that comes in.
 echo.
 %PY% server.py %*
 pause

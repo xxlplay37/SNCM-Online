@@ -467,6 +467,7 @@ static void SaveServer()
 }
 
 const char *NetPlay::Server() { return sServer; }
+bool NetPlay::ServerMissing() { return sConn.noServer; }
 bool NetPlay::UseServer() { return sUseServer && sServer[0]; }
 void NetPlay::SetServer(const char *address)
 {

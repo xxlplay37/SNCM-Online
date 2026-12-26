@@ -72,7 +72,8 @@ Without it, a strict router with random ports against a port-filtering or strict
 
 **Dedicated server** (`Server` in `Net/NetUdp.cpp`, `tools/server/server.py`): the consoles join a room, whose number is made from the
 code, and the server hands their packets to each other. No STUN, broker or port opening then. The address and the choice are kept in
-`netplay-server.txt` ("name[:port]", then `server` or `p2p`). There is no public server.
+`netplay-server.txt` ("name[:port]", then `server` or `p2p`). There is no public server. When it is silent for 8 s, both
+consoles go peer to peer (`InsteadOfServer`).
 
 `tools/net-test/nat.cpp` runs the real code through every pair. Each player can learn the other's IP address.
 

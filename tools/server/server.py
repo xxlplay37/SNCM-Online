@@ -85,13 +85,23 @@ def main():
     sock.bind(("", args.port))
     sock.settimeout(5)
     relay = Relay(args.rooms)
-    print("server on UDP port %d" % args.port, flush=True)
+    print("server on UDP port %d, waiting for consoles" % args.port, flush=True)
+    try:  # nothing is sent: only the address the way out would use, the one that counts on a PC with several
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        probe.connect(("192.0.2.1", 9))
+        print("address for consoles in this home: %s:%d" % (probe.getsockname()[0], args.port), flush=True)
+        probe.close()
+    except OSError:
+        pass
     swept = shown = 0
     while True:
         try:
             data, address = sock.recvfrom(2048)
             now = time.monotonic()
+            known = len(relay.peers)
             out = relay.packet(data, address, now)
+            if len(relay.peers) > known:
+                print("a console came in from %s, room %d of 2" % (address[0], len(relay.rooms[relay.peers[address][0]])), flush=True)
             if out:
                 sock.sendto(*out)
         except socket.timeout:
