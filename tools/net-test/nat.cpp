@@ -54,6 +54,7 @@ struct Box {
     bool pmp = false;
     int upnpPort = 0; // a real server's
     uint16_t next = 30000;
+    bool changed = false;
     struct Map { End inside; End to; std::set<End> filter; bool open; };
     std::map<uint16_t, Map> maps; // by outside port
     std::map<std::pair<End, End>, uint16_t> flows; // an answer leaves by the open port its question came in by
@@ -71,6 +72,7 @@ struct World {
     std::vector<Box *> routers;
     std::mt19937 rng{ 7 };
     bool relay = false, stun = true;
+    double changeAt = 0;
     std::vector<End> relayed;
     struct Place { uint16_t port; std::set<uint32_t> lets; };
     std::map<End, Place> turn; // by client
@@ -83,6 +85,10 @@ static std::atomic<int> brokerPort{ 0 };
 static uint16_t Out(World &w, Device *d, uint16_t port, End to)
 {
     Box &r         = *d->router;
+    if (w.changeAt && Now() > w.changeAt && !r.changed) {
+        r.changed = true;
+        for (auto i = r.maps.begin(); i != r.maps.end();) i->second.open ? ++i : i = r.maps.erase(i);
+    }
     const End inside  = { d->ip, port };
     const bool strict = r.kind >= STRICT_ORDER;
     if (r.flows.count({ inside, to }))
@@ -107,7 +113,7 @@ static void Give(World &w, uint32_t ip, uint16_t port, Box *r, End from, const s
 static void Outside(World &w, End from, End to, const std::string &data) // a packet on the internet
 {
     for (int i = 0; i < 3; ++i)
-        if (to.first == kStun[i] && data.size() == 20 && w.stun) {
+        if (to.first == kStun[i] && data.size() == 20 && w.stun && !(i == 0 && w.changeAt && Now() > w.changeAt)) {
             std::string a(32, 0);
             a[0] = 1, a[1] = 1, a[3] = 12;
             memcpy(&a[4], &data[4], 16);
@@ -415,6 +421,8 @@ struct Case {
     int port = 0; // whose router opens ports: bit 0 the host's, bit 1 the guest's (NAT-PMP); bit 2: the host's, by UPnP
     bool relay = false, sameHome = false, noStun = false, server = false, down = false;
     bool luck = false;
+    int waitMs = 700;    // the guest comes this long after the host
+    bool change = false; // meanwhile (10 s) the routers give new ports, as after a port opened by UPnP, and a STUN server goes silent
     int turn = 0; // who has a TURN account: bit 0 the host, bit 1 the guest
     int expect = 1; // 1 linked, 0 not
     bool got = false;
@@ -452,6 +460,8 @@ static void Run(Case &c)
         strcpy(h.relay, "relay.test"); // one of them knows it
     bool ho = false, go = false, talk[2] = { false, false };
     const double t0 = Now();
+    if (c.change)
+        w.changeAt = t0 + 10000;
     auto side = [&](Device *d, Connector &k, bool host, bool &ok, bool &heard) {
         me = d;
         ok = c.server ? Server(k, host) : Internet(k, host);
@@ -473,7 +483,7 @@ static void Run(Case &c)
         delete k.link;
     };
     std::thread a(side, &da, std::ref(h), true, std::ref(ho), std::ref(talk[0]));
-    std::thread b([&] { usleep(700000); side(&db, g, false, go, talk[1]); });
+    std::thread b([&] { usleep((unsigned)c.waitMs * 1000); side(&db, g, false, go, talk[1]); });
     a.join(), b.join();
     c.got = ho && go && talk[0] && talk[1];
     if (getenv("NAT_VERBOSE"))
@@ -532,6 +542,14 @@ int main()
     all.push_back(c);
     if (const char *only = getenv("NAT_ONLY")) // one of them, by its number
         all = { all[(size_t)atoi(only) % all.size()] };
+    for (int strict = 0; strict < 2; ++strict) // the first report from two networks: it only worked with the strict side hosting
+        for (int change = 0; change < 2; ++change)
+            for (int i = 0; i < 3; ++i) {
+                c = Case();
+                c.a = strict ? STRICT_RANDOM : PORT, c.b = strict ? PORT : STRICT_RANDOM, c.waitMs = 25000, c.change = change;
+                c.name = std::string(strict ? "strict" : "normal") + " host waits 25 s for a " + (strict ? "normal" : "strict") + " guest" + (change ? ", new ports meanwhile" : "");
+                all.push_back(c);
+            }
     std::vector<std::thread> t;
     for (Case &k : all) t.emplace_back(Run, std::ref(k));
     for (auto &x : t) x.join();
@@ -543,7 +561,8 @@ int main()
             longest = std::max(longest, k.ms);
             continue;
         }
-        const bool fine = k.got == (k.expect != 0);
+        const bool strict = k.a >= STRICT_ORDER && k.b >= STRICT_ORDER; // (luck may still link them)
+        const bool fine   = k.got == (k.expect != 0) || (k.got && strict);
         bad += !fine;
         printf("%-72s %-10s %5.1f s  %s%s\n", k.name.c_str(), k.got ? "linked" : "no", k.ms / 1000, k.how.c_str(), fine ? "" : "   <-- UNEXPECTED");
     }

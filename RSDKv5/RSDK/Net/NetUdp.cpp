@@ -495,7 +495,8 @@ struct Stun {
     bool haveServer[COUNT] = {};
     uint8_t id[12];
     uint32_t ip = 0;
-    uint16_t port = 0, seen[COUNT] = {};
+    uint16_t port = 0, top = 0, seen[COUNT] = {}; // `seen`: this round's answers, network order
+    bool strict = false;
 
     void Find()
     {
@@ -505,6 +506,14 @@ struct Stun {
         } kServers[COUNT] = { { "stun.l.google.com", 19302 }, { "stun.cloudflare.com", 3478 }, { "stun.sipgate.net", 3478 } };
         for (int i = 0; i < COUNT; ++i) haveServer[i] = Lookup(kServers[i].host, kServers[i].port, &server[i]);
         Random(id, sizeof(id));
+    }
+    // Asked again while a host waits. Only answers of one round are held against each other: a router may give new ports in between
+    // (after one was opened by UPnP, or a silence), and an old answer beside new ones made a normal router look strict.
+    void Again(int fd)
+    {
+        memset(seen, 0, sizeof(seen));
+        Random(id, sizeof(id));
+        Ask(fd);
     }
     void Ask(int fd)
     {
@@ -536,6 +545,14 @@ struct Stun {
                 for (int i = COUNT - 1; i >= 0; --i)
                     if (seen[i])
                         port = seen[i]; // always the same server's, while it answers
+                top = 0;
+                for (uint16_t p : seen)
+                    if (ntohs(p) > ntohs(top))
+                        top = p;
+                if (Answers() >= 2) {
+                    strict = false;
+                    for (uint16_t p : seen) strict |= p && p != port;
+                }
                 return true;
             }
             at += 4 + ((len + 3) & ~3);
@@ -544,22 +561,9 @@ struct Stun {
     }
     int Answers() const { return (seen[0] != 0) + (seen[1] != 0) + (seen[2] != 0); }
     int Servers() const { return haveServer[0] + haveServer[1] + haveServer[2]; }
-    bool Strict() const
-    {
-        for (int i = 0; i < COUNT; ++i)
-            if (seen[i] && seen[i] != port)
-                return true;
-        return false;
-    }
+    bool Strict() const { return strict; }
     // Where a strict router's next ports are, when it hands them out in order: past the highest one seen
-    uint16_t Next() const
-    {
-        uint16_t top = 0;
-        for (uint16_t p : seen)
-            if (ntohs(p) > top)
-                top = ntohs(p);
-        return htons(top);
-    }
+    uint16_t Next() const { return top; }
 };
 
 // Asks the router to let packets for `port` in from anyone, for two hours: NAT-PMP, then UPnP. Many home routers do; it is
@@ -1276,7 +1280,7 @@ bool NetLink::Internet(Connector &c, bool host)
         }
         if (now - asked >= 10000) { // keeps the router's door open, and notices a new address
             asked = now;
-            stun->Ask(fd);
+            stun->Again(fd);
         }
         for (int i = 0; i < BROKERS; ++i) {
             int n;
@@ -1340,19 +1344,20 @@ bool NetLink::Internet(Connector &c, bool host)
                 SendKnock(fd, relay, K_KNOCK, room.sid);
         }
         // One strict router, and the usual ways have had their time
-        if (!ok && havePeer && now - met >= 1500 && peer.ip && stun->ip && peer.ip != stun->ip && stun->Strict() != (peer.strict != 0) && !c.onlyTurn) {
+        if (!ok && havePeer && now - met >= 1500 && peer.ip && stun->ip && peer.ip != stun->ip && (stun->Strict() || peer.strict) && !c.onlyTurn) {
             if (!crossing) {
                 crossing = true;
                 c.status = "CROSSING THE ROUTER, UP TO 40 SECONDS...";
-                NET_LOG("one strict router, %s: looking for a way through", peer.strict ? "the other side's" : "ours");
-                if (!peer.strict) {
+                NET_LOG("one strict router, %s: looking for a way through", stun->Strict() && peer.strict ? "or two" : peer.strict ? "the other side's" : "ours");
+                if (stun->Strict()) {
                     doors = new Doors;
                     doors->Open();
                 }
             }
             if (doors)
                 doors->Knock(MakeAddr(peer.ip, peer.port), room.sid);
-            else if (!haveHeard)
+            // (both, when both look strict: there is some luck in it, and one of the two may be judged wrongly)
+            if (peer.strict && !haveHeard)
                 for (int i = 0; i < 4; ++i) // some 300 a second
                     SendKnock(fd, MakeAddr(peer.ip, htons(tries.Next(ntohs(peer.port)))), K_KNOCK, room.sid);
         }

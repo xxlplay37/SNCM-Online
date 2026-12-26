@@ -13,7 +13,9 @@ The bottom screen's ONLINE tab links two consoles and runs a match on both:
 | INTERNET | UDP, straight from console to console | an 8-letter room code (below) |
 
 **State (2026-12-26):** played by this branch's owner, a New 3DS with an emulator: Wi-Fi good. INTERNET: the consoles meet, and link in
-one home; on two networks a router blocked the way. The crossing of a strict router and TURN came after that, and have only run on a PC.
+one home; on two networks a router blocked the way. The crossing of a strict router
+then linked a New 3DS on a 5G phone line (host) with a PC behind a home router; the other way round failed, for the reason in 5 below,
+mended since and not back on a console yet. TURN has only run on a PC.
 Not tried: LOCAL WIRELESS, two real consoles, an Old 3DS.
 
 ## How it works
@@ -68,8 +70,9 @@ A match ends when the game goes to a "Presentation" scene other than Continue (m
    round through the router waits 1.5 s for a nearer one.
 5. **One strict router** against one that is not (`Doors`, `Tries`): the strict side opens up to 40 sockets that all send to the other
    console, each with a public port of its own; the other side tries ports of its address, some 300 a second, one in four near the port
-   STUN saw. The birthday paradox does the rest: 40 of 40 in the simulation, 13 s at the longest. On consoles: not measured. Two strict
-   routers cannot do it, neither side has a port to aim at.
+   STUN saw. The birthday paradox does the rest: 40 of 40 in the simulation, 13 s at the longest. Two strict
+   routers do it only by luck. A router is judged on the STUN answers of one round (`Stun::Again`): answers from before and after
+   a change of ports made a waiting host's normal router look strict, and the crossing was not tried.
 6. **TURN** (`Net/Turn.hpp`), when either side has an account (`netplay-turn.txt`, else the build's `NETPLAY_TURN`): it gets a public
    address on the relay, tells it in its card, and lets the other console's address in, whatever its port. Used after 2.5 s without a
    direct link. That crosses every pair of routers. No account comes with the source: public lists of TURN passwords belong to other
