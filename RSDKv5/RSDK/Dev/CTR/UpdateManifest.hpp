@@ -6,7 +6,14 @@
 // (SonicMania-3DS or SonicMania): GitHub then redirects the old name's API requests, but answers with download
 // URLs under the new name. Every name in UPDATE_REPOSITORY_NAMES is accepted in those URLs, so builds that have
 // this list keep updating after the rename; older ones do not, so they must be updated before it.
+// A 3DS build looks at the repository it was built from (build_3ds.sh, PortVersion.h; "": none), so a fork's builds are not
+// replaced by another repository's, which have not what the fork adds.
+#if defined(__3DS__) && __has_include("RSDK/Dev/CTR/PortVersion.h") // (not there in the host test)
+#include "RSDK/Dev/CTR/PortVersion.h"
+#endif
+#ifndef UPDATE_REPOSITORY
 #define UPDATE_REPOSITORY "tinaut1986/RSDKv5-Decompilation"
+#endif
 #define UPDATE_REPOSITORY_NAMES { UPDATE_REPOSITORY, "tinaut1986/SonicMania-3DS", "tinaut1986/SonicMania" }
 #define UPDATE_MAX_FILE (32u * 1024u * 1024u)
 // Release tags (one version counter for all of them, docs/release-notes/README.md): "vX.Y.Z" ships for every platform,

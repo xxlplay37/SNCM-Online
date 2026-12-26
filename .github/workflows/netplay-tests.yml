@@ -1,0 +1,19 @@
+name: Netplay tests
+
+# The netplay code on a PC: the protocol, two whole consoles through chaotic sessions, routers of every kind (docs/netplay.md)
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: SESSIONS=2000 sh tools/net-test/run.sh

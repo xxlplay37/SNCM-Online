@@ -1,3 +1,28 @@
+# Sonic Mania 3DS Online
+
+A fork of [tinaut1986's Sonic Mania for 3DS and PS Vita](https://github.com/tinaut1986/RSDKv5-Decompilation) that adds
+**two-player netplay on the Nintendo 3DS**: local wireless, the same Wi-Fi, or the internet. Everything else is that port, as
+described below. The online mode is young: see [what has been tried](docs/netplay.md).
+
+* **VERSUS**: a race to the signpost, each player on their own screen.
+* **CO-OP**: the game together, the second player as the sidekick. The camera follows the host.
+
+### Playing online
+
+1. Both consoles need **the same version of this port and the same `Data.rsdk`**. An emulator can play with a console, not
+   over local wireless.
+2. On the bottom screen, open the **ONLINE** tab. One player picks **HOST**, the other **JOIN**, for the same way:
+   LOCAL WIRELESS, SAME WI-FI (pick the game in the list) or INTERNET (type the host's room code).
+3. The host picks the mode, the zone and the act, each player a character, and the host starts.
+
+Over the internet the consoles talk to each other directly: each player can learn the other's IP address, so give the code
+only to who you play with. To find each other they use public STUN servers and a public MQTT broker, which gets the two
+addresses encrypted with the code; the console may also ask the router to let its port in for two hours (UPnP or NAT-PMP).
+When both routers are too strict for that, one player can run the small [relay](tools/relay/relay.py) on a reachable machine and
+write its address in `netplay-relay.txt`, in the game's folder on the SD card.
+
+---
+
 # Sonic Mania for 3DS and PS Vita
 
 Ports of *Sonic Mania* to the **Nintendo 3DS** and the **PS Vita**, built on the RSDKv5 decompilation. On both
@@ -11,7 +36,7 @@ New 3DS, on the Vita at 60 fps, Special Stages included.
 | Install with | FBI (or the release's QR code) | VitaShell |
 | State | stable releases since v0.2 | stable releases since v0.5.5 (betas from `vita-v0.5.0`) |
 
-Downloads are on this repository's [releases](https://github.com/tinaut1986/RSDKv5-Decompilation/releases). A release
+Downloads are on this repository's [releases](../../releases). A release
 holds the 3DS's files, the Vita's or both: its title says which.
 
 No game data is distributed with this project. You need your own copy of Sonic Mania: its `Data.rsdk` file.
@@ -253,7 +278,7 @@ A tag builds and publishes a release (`.github/workflows/build-release.yml`): `v
   Sonic Mania.
 * [SaturnSH2x2](https://github.com/SaturnSH2x2): the original Nintendo 3DS port.
 * SonicMastr: the earlier PS Vita port, a useful reference when this one started.
-* [tinaut1986](https://github.com/tinaut1986): these ports (GPU renderers, Old 3DS work, bottom screen, the Vita port,
+* [tinaut1986](https://github.com/tinaut1986/RSDKv5-Decompilation): the ports this fork is built on (GPU renderers, Old 3DS work, bottom screen, the Vita port,
   updaters).
 
 ## License

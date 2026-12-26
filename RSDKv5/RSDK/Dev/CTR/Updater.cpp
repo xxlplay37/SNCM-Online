@@ -326,6 +326,7 @@ done:
 }
 static void start(bool downloading) {
   if (!initialized || Updater_Busy()) return;
+  if (!UPDATE_REPOSITORY[0]) { publish(UPDATE_ERROR, "THIS BUILD HAS NO RELEASES PAGE"); return; }
   if (worker) { threadJoin(worker, UINT64_MAX); threadFree(worker); worker = NULL; }
   if (downloading) { UpdateStatus s; Updater_GetStatus(&s); if (s.state != UPDATE_AVAILABLE) return; }
   if (!downloading) { LightLock_Lock(&lock); status.version[0] = 0; LightLock_Unlock(&lock); }

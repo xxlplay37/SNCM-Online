@@ -3,6 +3,9 @@
 // ../zelda-tmc-3ds (platform/3ds/source/update_manifest.c), same rules: keep fixes in step with it.
 #if defined(__3DS__) || defined(__vita__)
 
+#if defined(__3DS__) && __has_include("RSDK/Dev/CTR/PortVersion.h") // (not there in the host test)
+#include "RSDK/Dev/CTR/PortVersion.h" // (build_3ds.sh looks for this line: a new repository builds this file again)
+#endif
 #include "RSDK/Dev/CTR/UpdateManifest.hpp"
 #include <jansson.h>
 #include <stdio.h>
