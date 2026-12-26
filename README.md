@@ -1,5 +1,12 @@
 # Sonic Mania 3DS Online
 
+[![Latest release](https://img.shields.io/github/v/release/xxlplay37/SNCM-Online?label=release&color=blue)](https://github.com/xxlplay37/SNCM-Online/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/xxlplay37/SNCM-Online/total?color=brightgreen)](https://github.com/xxlplay37/SNCM-Online/releases)
+[![Netplay tests](https://github.com/xxlplay37/SNCM-Online/actions/workflows/netplay-tests.yml/badge.svg?branch=main)](https://github.com/xxlplay37/SNCM-Online/actions/workflows/netplay-tests.yml)
+[![Stars](https://img.shields.io/github/stars/xxlplay37/SNCM-Online?style=flat&color=yellow)](https://github.com/xxlplay37/SNCM-Online/stargazers)
+[![Issues](https://img.shields.io/github/issues/xxlplay37/SNCM-Online)](https://github.com/xxlplay37/SNCM-Online/issues)
+![Platform: Nintendo 3DS](https://img.shields.io/badge/platform-Nintendo%203DS-red)
+
 A fork of [tinaut1986's Sonic Mania for 3DS and PS Vita](https://github.com/tinaut1986/RSDKv5-Decompilation) that adds
 **two-player netplay on the Nintendo 3DS**: local wireless, the same Wi-Fi, or the internet. Everything else is that port, as
 described below. The online mode is young: see [what has been tried](docs/netplay.md).
@@ -306,6 +313,15 @@ A tag builds and publishes a release (`.github/workflows/build-release.yml`): `v
 * SonicMastr: the earlier PS Vita port, a useful reference when this one started.
 * [tinaut1986](https://github.com/tinaut1986/RSDKv5-Decompilation): the ports this fork is built on (GPU renderers, Old 3DS work, bottom screen, the Vita port,
   updaters).
+
+## Star history
+
+<a href="https://star-history.com/#xxlplay37/SNCM-Online&amp;Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=xxlplay37/SNCM-Online&amp;type=Date&amp;theme=dark">
+    <img alt="Star history chart" src="https://api.star-history.com/svg?repos=xxlplay37/SNCM-Online&amp;type=Date" width="600">
+  </picture>
+</a>
 
 ## License
 
