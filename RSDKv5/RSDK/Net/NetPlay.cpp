@@ -13,6 +13,10 @@
 #include "RSDK/Dev/CTR/Port.hpp"
 #include "RSDK/Dev/CTR/PortVersion.h"
 
+#ifndef NETPLAY_TURN
+#define NETPLAY_TURN ""
+#endif
+
 using namespace RSDK;
 using namespace RSDK::NetPlay;
 
@@ -156,6 +160,16 @@ void Connect(Way way, bool host, const char *code)
             snprintf(sConn.code, sizeof(sConn.code), "%s", code);
         if (way == WAY_INTERNET)
             strcpy(sConn.relay, sServer);
+        // A TURN account, for the routers that let nobody through: the player's own, else the one this build was made with
+        if (way == WAY_INTERNET) {
+            snprintf(sConn.turn, sizeof(sConn.turn), "%s", NETPLAY_TURN);
+            if (FILE *f = fopen("sdmc:/3ds/Sonic Mania 3DS/netplay-turn.txt", "r")) {
+                char where[80], user[64], pass[64];
+                if (fscanf(f, "%79s %63s %63s", where, user, pass) == 3 && strlen(where) + strlen(user) + strlen(pass) + 3 < sizeof(sConn.turn))
+                    snprintf(sConn.turn, sizeof(sConn.turn), "%s %s %s", where, user, pass);
+                fclose(f);
+            }
+        }
     }
     sThreadDone = sThreadOk = false;
     s32 prio                = 0x30;

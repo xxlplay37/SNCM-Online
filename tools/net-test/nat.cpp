@@ -72,10 +72,12 @@ struct World {
     std::mt19937 rng{ 7 };
     bool relay = false, stun = true;
     std::vector<End> relayed;
+    struct Place { uint16_t port; std::set<uint32_t> lets; };
+    std::map<End, Place> turn; // by client
 };
 static thread_local Device *me;
 static std::atomic<int> nextFd{ 100000 };
-static const uint32_t kStun[3] = { 0x08080801, 0x08080802, 0x08080803 }, kRelay = 0x09090909;
+static const uint32_t kStun[3] = { 0x08080801, 0x08080802, 0x08080803 }, kRelay = 0x09090909, kTurn = 0x0A0A0A0A, kTurnOut = 0x0A0A0A0B;
 static std::atomic<int> brokerPort{ 0 };
 
 static uint16_t Out(World &w, Device *d, uint16_t port, End to)
@@ -116,6 +118,44 @@ static void Outside(World &w, End from, End to, const std::string &data) // a pa
             Outside(w, to, from, a);
             return;
         }
+    if (to.first == kTurn) { // a TURN relay: who asks twice (the second time with a name) gets a port; it lets in only who is announced
+        const int type = (uint8_t)data[0] << 8 | (uint8_t)data[1];
+        const auto attr = [](int t, const std::string &v) { std::string a{ (char)(t >> 8), (char)t, 0, (char)v.size() }; a += v; while (a.size() % 4) a += (char)0; return a; };
+        const auto find = [&](int t) { for (size_t at = 20; at + 4 <= data.size();) { const size_t l = (uint8_t)data[at + 3]; if (((uint8_t)data[at] << 8 | (uint8_t)data[at + 1]) == t) return at; at += 4 + ((l + 3) & ~3u); } return std::string::npos; };
+        const auto reply = [&](int t, const std::string &body) { Outside(w, to, from, std::string{ (char)(t >> 8), (char)t, 0, (char)body.size() } + data.substr(4, 16) + body); };
+        const auto coded = [](End e) { const uint16_t p = htons(e.second ^ 0x2112); const uint32_t x = htonl(e.first ^ 0x2112A442); return std::string("\0\1", 2) + std::string((const char *)&p, 2) + std::string((const char *)&x, 4); };
+        if (type != 0x16 && find(8) == std::string::npos)
+            return reply(type | 0x110, attr(9, std::string("\0\0\4\1", 4)) + attr(0x14, "here") + attr(0x15, "nonce"));
+        if (type == 3) {
+            if (!w.turn.count(from))
+                w.turn[from] = { (uint16_t)(50000 + w.turn.size()), {} };
+            return reply(0x103, attr(0x16, coded({ kTurnOut, w.turn[from].port })));
+        }
+        const size_t peer = find(0x12);
+        if (!w.turn.count(from) || peer == std::string::npos)
+            return reply(type | 0x100, "");
+        uint32_t ip;
+        memcpy(&ip, &data[peer + 8], 4);
+        ip = ntohl(ip) ^ 0x2112A442;
+        if (type == 8)
+            return w.turn[from].lets.insert(ip), reply(0x108, "");
+        const size_t body = find(0x13);
+        if (type == 0x16 && body != std::string::npos && w.turn[from].lets.count(ip))
+            Outside(w, { kTurnOut, w.turn[from].port }, { ip, (uint16_t)(((uint8_t)data[peer + 6] << 8 | (uint8_t)data[peer + 7]) ^ 0x2112) }, data.substr(body + 4, (uint8_t)data[body + 3]));
+        return;
+    }
+    if (to.first == kTurnOut) {
+        for (auto &t : w.turn)
+            if (t.second.port == to.second && t.second.lets.count(from.first)) {
+                const uint16_t p = htons(from.second ^ 0x2112);
+                const uint32_t x = htonl(from.first ^ 0x2112A442);
+                std::string b    = std::string("\0\x12\0\x08\0\1", 6) + std::string((const char *)&p, 2) + std::string((const char *)&x, 4) + std::string("\0\x13\0", 3) + (char)data.size() + data;
+                while (b.size() % 4) b += (char)0;
+                Outside(w, { kTurn, 3478 }, t.first, std::string{ 0, 0x17, 0, (char)b.size() } + std::string("\x21\x12\xA4\x42", 4) + std::string(12, 'x') + b);
+                return;
+            }
+        return;
+    }
     if (to.first == kRelay) {
         if (!w.relay)
             return;
@@ -250,7 +290,7 @@ static int SimGetsockname(int fd, sockaddr *a, socklen_t *n)
 static int SimGetaddrinfo(const char *name, const char *, const addrinfo *, addrinfo **out)
 {
     const std::string h = name;
-    const uint32_t ip   = h == "stun.l.google.com" ? kStun[0] : h == "stun.cloudflare.com" ? kStun[1] : h == "stun.sipgate.net" ? kStun[2] : h == "relay.test" ? kRelay : INADDR_LOOPBACK;
+    const uint32_t ip   = h == "stun.l.google.com" ? kStun[0] : h == "stun.cloudflare.com" ? kStun[1] : h == "stun.sipgate.net" ? kStun[2] : h == "relay.test" ? kRelay : h == "turn.test" ? kTurn : INADDR_LOOPBACK;
     sockaddr_in *s      = new sockaddr_in{};
     s->sin_family       = AF_INET;
     s->sin_addr.s_addr  = htonl(ip);
@@ -374,6 +414,7 @@ struct Case {
     Kind a, b;
     int port = 0; // whose router opens ports: bit 0 the host's, bit 1 the guest's (NAT-PMP); bit 2: the host's, by UPnP
     bool relay = false, sameHome = false, noStun = false, server = false, down = false;
+    int turn = 0; // who has a TURN account: bit 0 the host, bit 1 the guest
     int expect = 1; // 1 linked, 0 not
     bool got = false;
     double ms = 0;
@@ -402,6 +443,10 @@ static void Run(Case &c)
     w.relay |= c.server && !c.down;
     if (c.server)
         strcpy(h.relay, "relay.test:35018"), strcpy(g.relay, "relay.test");
+    if (c.turn & 1)
+        strcpy(h.turn, "turn.test:3478 me secret");
+    if (c.turn & 2)
+        strcpy(g.turn, "turn:turn.test:3478?transport=udp me secret");
     if (c.relay)
         strcpy(h.relay, "relay.test"); // one of them knows it
     bool ho = false, go = false, talk[2] = { false, false };
@@ -453,6 +498,12 @@ int main()
                 Case r = c;
                 r.relay = true, r.expect = 1, r.name += ", with a relay";
                 all.push_back(r);
+                static const char *const who[] = { "", ", the first has TURN", ", the second has TURN", ", both have TURN" };
+                for (int t = 1; t < 4; ++t) {
+                    r      = c;
+                    r.turn = t, r.expect = 1, r.name += who[t];
+                    all.push_back(r);
+                }
                 if (a == STRICT_RANDOM) {
                     r = c;
                     r.port = 2, r.expect = 1, r.name += ", the second opens a port";

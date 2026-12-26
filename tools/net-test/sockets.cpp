@@ -6,7 +6,7 @@
 #include <thread>
 #include <unistd.h>
 
-#include "../../RSDKv5/RSDK/Net/NetConnect.hpp"
+#include "../../RSDKv5/RSDK/Net/NetUdp.cpp" // (its parts are tested too)
 #include "../../RSDKv5/RSDK/Net/Sha256.hpp"
 
 using namespace NetLink;
@@ -66,7 +66,10 @@ int main(int argc, char **argv)
     CHECK(d[0] == 0xba && d[1] == 0x78 && d[2] == 0x16 && d[31] == 0xad);
 
     const bool server   = argc > 2 && !strcmp(argv[1], "server"); // and its address
-    const bool internet = server || (argc > 1 && !strcmp(argv[1], "internet"));
+    const bool turn     = argc > 3 && !strcmp(argv[1], "turn"); // the host's account, the guest's ("" none)
+    const bool internet = server || turn || (argc > 1 && !strcmp(argv[1], "internet"));
+    CHECK(Digest::Md5("abc").substr(0, 4) == "\x90\x01\x50\x98" && Digest::Sha1("abc").substr(0, 4) == "\xa9\x99\x3e\x36");
+    CHECK(Digest::HmacSha1("Jefe", "what do ya want for nothing?").substr(0, 4) == "\xef\xfc\xdf\x6a");
     Connector h{}, g{};
     h.chosen = g.chosen = -1;
     strcpy(h.name, "HOST");
@@ -76,6 +79,8 @@ int main(int argc, char **argv)
     if (internet) {
         MakeCode(h.code);
         strcpy(g.code, h.code);
+        if (turn)
+            snprintf(h.turn, sizeof(h.turn), "%s", argv[2]), snprintf(g.turn, sizeof(g.turn), "%s", argv[3]), h.onlyTurn = g.onlyTurn = true;
         if (server)
             snprintf(h.relay, sizeof(h.relay), "%s", argv[2]), snprintf(g.relay, sizeof(g.relay), "%s", argv[2]);
         printf("%s, code %s\n", server ? "dedicated server" : "internet", h.code);

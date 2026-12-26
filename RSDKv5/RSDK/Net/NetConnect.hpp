@@ -29,6 +29,9 @@ struct Connector {
     char code[CODE_LEN + 1]; // INTERNET: the host's is made by MakeCode, the guest types it
     char relay[64];          // INTERNET: "name[:port]" of a dedicated server (tools/server), empty: none. Server is all through it;
                              // Internet only falls back on it
+    char turn[160];          // INTERNET: a TURN account, "host:port user password", for the routers that let nobody through; empty:
+                             // none. One of the two consoles having it is enough
+    bool onlyTurn;           // (tests) no other way
     volatile bool noServer;  // the dedicated server was not there: peer to peer after all
     volatile int router;     // INTERNET: a Router, once known
     char address[16];        // SAME WI-FI: this console's address, to show

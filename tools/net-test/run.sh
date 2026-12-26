@@ -23,7 +23,7 @@ $CXX $PLAIN -I stubs netplay.cpp -o "$OUT/netplay" -ldl
 "$OUT/netplay" "$OUT/a.so" "$OUT/b.so" "${SESSIONS:-300}"
 $CXX $FLAGS nat.cpp -o "$OUT/nat"
 "$OUT/nat"
-$CXX $FLAGS sockets.cpp $NET/NetLink.cpp $NET/NetUdp.cpp -o "$OUT/sockets"
+$CXX $FLAGS sockets.cpp $NET/NetLink.cpp -o "$OUT/sockets"
 "$OUT/sockets"
 if command -v python3 > /dev/null; then # the dedicated server, the real one
     python3 ../server/test_server.py
@@ -32,5 +32,13 @@ if command -v python3 > /dev/null; then # the dedicated server, the real one
     sleep 1
     "$OUT/sockets" server 127.0.0.1:35919 || { kill $SERVER; exit 1; }
     kill $SERVER
+    if [ "${1:-}" = internet ]; then # through a TURN relay (a small one here), and nothing else
+        python3 turn_server.py 35920 player "se:cret" &
+        SERVER=$!
+        sleep 1
+        A="127.0.0.1:35920 player se:cret"
+        { "$OUT/sockets" turn "$A" "" && "$OUT/sockets" turn "" "$A" && "$OUT/sockets" turn "$A" "$A"; } || { kill $SERVER; exit 1; }
+        kill $SERVER
+    fi
 fi
 [ "${1:-}" != internet ] || "$OUT/sockets" internet

@@ -20,11 +20,25 @@ INTERNET > PLAY ONLINE offers two ways; both players choose the same one, then s
 * **PEER TO PEER**: console to console, nothing to install and no router setting to change. It works between most homes. To find
   each other the consoles use public services (STUN servers, and an MQTT broker that gets the two addresses encrypted with the
   code), and they may ask the router for a port for two hours (UPnP or NAT-PMP). Each player can learn the other's IP address, so
-  give the code only to who you play with. Two very strict connections (shared from phones, for instance) cannot do without a server.
+  give the code only to who you play with. When a router blocks the way, a **relay account** gets through (below).
 * **DEDICATED SERVER**: everything goes through a server you or a friend run ([`tools/server`](tools/server/server.py), a small Python
   program; `start-server.bat` on Windows), and no other service. Type its address in the ONLINE tab, or as the only line of
   `netplay-server.txt` in the game's folder on the SD card. When it does not answer, the consoles go peer to peer. Any router lets it through on the players' side; the server itself must
   be reachable: a small rented machine, or a PC whose router sends UDP port 35018 to it.
+
+### When a router blocks the way: a relay account
+
+Some routers, and most mobile networks, let no outside console in. What video calls do then is go through a TURN relay, and the
+consoles can too, by themselves, when a direct link does not come. It takes a free account, once, and **one of the two players having
+it is enough**. No router setting, no PC left running.
+
+1. Make an account with a TURN provider that has a free plan, for example [ExpressTURN](https://www.expressturn.com/) or
+   [Metered's Open Relay](https://www.metered.ca/tools/openrelay/). A match uses about 50 MB an hour. Note the server, the user name and the
+   password (a permanent one, not a temporary one).
+2. Write them on one line in `netplay-turn.txt`, in `sdmc:/3ds/Sonic Mania 3DS/`: `server:port user password`.
+
+To make a build that has it for all its players, put the same line in `turn.txt` next to `compile-cia.bat` (git ignores it), or in the
+repository's `NETPLAY_TURN` secret for the releases. Anyone can then dig the account out of the build: use one made for this only.
 
 ### Building it on Windows
 

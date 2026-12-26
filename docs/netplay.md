@@ -12,9 +12,9 @@ The bottom screen's ONLINE tab links two consoles and runs a match on both:
 | SAME WI-FI | UDP, ports 35016 (host) and 35017 (guest) (`Net/NetUdp.cpp`) | both sides call out: broadcast, their /24, then the usual home networks (an emulator may not know its own) |
 | INTERNET | UDP, straight from console to console | an 8-letter room code (below) |
 
-**State (2026-12-25):** played by this branch's owner, a New 3DS with an emulator on a PC: it links and plays, and the second
-build (delays from the keys, not the ping) felt better. Reported and not explained yet: "some menus". Then: Wi-Fi good, INTERNET not
-working, the reason unknown (it logged nothing then): the fourth build's internet link is new and has only run on a PC. Not tried: LOCAL WIRELESS, two real consoles, an Old 3DS.
+**State (2026-12-26):** played by this branch's owner, a New 3DS with an emulator: Wi-Fi good. INTERNET: the consoles meet, and link in
+one home; on two networks a router blocked the way, for which TURN was added. TURN has only run on a PC, against the tests' own relay.
+Not tried: LOCAL WIRELESS, two real consoles, an Old 3DS.
 
 ## How it works
 
@@ -66,9 +66,13 @@ A match ends when the game goes to a "Presentation" scene other than Continue (m
 4. Both consoles knock at every address the other may have: public, opened, local when behind one router, the next ports of a
    strict router (many hand them out in order), and wherever the other's knocks came from. The first answer is the link; the way
    round through the router waits 1.5 s for a nearer one.
-5. When a dedicated server is filled in but peer to peer is chosen, it is the way out after 6 s without a direct link.
+5. **TURN** (`Net/Turn.hpp`), when either side has an account (`netplay-turn.txt`, else the build's `NETPLAY_TURN`): it gets a public
+   address on the relay, tells it in its card, and lets the other console's address in, whatever its port. Used after 2.5 s without a
+   direct link. That crosses every pair of routers. No account comes with the source: public lists of TURN passwords belong to other
+   people's projects.
+6. When a dedicated server is filled in but peer to peer is chosen, it is the way out after 6 s.
 
-Without it, a strict router with random ports against a port-filtering or strict one cannot be crossed; the tab says so.
+Without 5 or 6, a strict router with random ports against a port-filtering or strict one cannot be crossed; the tab says so.
 
 **Dedicated server** (`Server` in `Net/NetUdp.cpp`, `tools/server/server.py`): the consoles join a room, whose number is made from the
 code, and the server hands their packets to each other. No STUN, broker or port opening then. The address and the choice are kept in
@@ -95,6 +99,6 @@ waiting for the other for good (each comes from a deadlock the tests found):
   through hundreds of sessions of loads, losses, HOME menu, stutters, drifts and players who start and leave at the worst moment,
   every pass compared; the internet link through every pair of routers
   (`NAT_ONLY=n NAT_LOG=1` for one of them); the real sockets, with the
-  real dedicated server too. `SESSIONS=10000` for a long run, `internet` for the room code. Run it after any
+  real dedicated server and a TURN relay (`turn_server.py`, `internet` only) too. `SESSIONS=10000` for a long run, `internet` for the room code. Run it after any
   change under `Net/`. It knows nothing of the game's own logic: a drift there only shows on consoles (`OUT OF STEP`).
 - `tools/site.sh NET`: phase, peer, ping, delay, passes, waits. `tools/site.sh "TOUCH x y"` drives the tab.

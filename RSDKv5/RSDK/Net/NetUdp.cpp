@@ -5,6 +5,8 @@
 #include "Sha256.hpp"
 
 #include <initializer_list>
+#include <math.h>
+#include <string>
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -246,17 +248,43 @@ void SendKnock(int fd, const Addr &to, KnockType type, uint32_t sid, const char 
     SendTo(fd, to, &k, sizeof(k));
 }
 
+#include "Turn.hpp"
+
+// A knock through our place on the relay
+void SendKnock(Turn &turn, const Addr &to, KnockType type, uint32_t sid)
+{
+    Knock k;
+    memset(&k, 0, sizeof(k));
+    k.magic = KNOCK_MAGIC;
+    k.type  = type;
+    k.sid   = sid;
+    turn.Send(to, &k, sizeof(k));
+}
+
+enum { RAW_MAX = 700 }; // a packet with the relay's wrapping, or one of its longer answers
+
 struct UdpLink : Transport {
     int fd;
+    Turn *turn    = NULL;  // ours; kept alive whichever way we send, the other side may use it
+    bool viaTurn  = false; // we send through it
     Addr peer;
     uint32_t sid;
     Addr relay; // port 0: none. Each side picks its own way: the other one may send through the relay even if we do not
     uint32_t joined = 0;
     UdpLink(int f, const Addr &p, uint32_t s, const Addr &r) : fd(f), peer(p), sid(s), relay(r) {}
-    ~UdpLink() override { close(fd); }
+    ~UdpLink() override
+    {
+        if (turn)
+            turn->Release();
+        delete turn;
+        close(fd);
+    }
     void Send(const void *data, int size) override
     {
-        SendTo(fd, peer, data, (size_t)size);
+        if (viaTurn)
+            turn->Send(peer, data, (size_t)size);
+        else
+            SendTo(fd, peer, data, (size_t)size);
         if (relay.sin_port && NowMs() - joined > 10000) {
             joined = NowMs();
             SendKnock(fd, relay, K_JOIN, sid);
@@ -267,23 +295,37 @@ struct UdpLink : Transport {
         for (int i = 0; i < 32; ++i) {
             Addr from;
             Knock k;
-            const int n = RecvFrom(fd, &from, data, (size_t)cap);
+            uint8_t raw[RAW_MAX];
+            int n = RecvFrom(fd, &from, raw, sizeof(raw));
             if (n <= 0)
-                return 0;
-            if (IsKnock(data, n, &k)) { // the other side may still wait for its answer
-                if (k.type == K_KNOCK && k.sid == sid)
-                    SendKnock(fd, from, K_ANSWER, sid);
+                break;
+            const bool wrapped = turn && turn->Packet(&from, raw, &n);
+            if (n < 0 || n > cap)
+                continue;
+            if (IsKnock(raw, n, &k)) { // the other side may still wait for its answer
+                if (k.type == K_KNOCK && k.sid == sid) {
+                    if (wrapped)
+                        SendKnock(*turn, from, K_ANSWER, sid);
+                    else
+                        SendKnock(fd, from, K_ANSWER, sid);
+                }
                 continue;
             }
+            memcpy(data, raw, (size_t)n);
             return n; // its own path may not be the one we send on: the session's number tells its packets (Session)
         }
+        if (turn)
+            turn->Tick(NowMs());
         return 0;
     }
 };
 
-bool Linked(Connector &c, int fd, const Addr &peer, uint32_t sid, const Addr &relay = MakeAddr(0, 0))
+bool Linked(Connector &c, int fd, const Addr &peer, uint32_t sid, const Addr &relay = MakeAddr(0, 0), Turn *turn = NULL, bool viaTurn = false)
 {
-    c.link = new UdpLink(fd, peer, sid, relay);
+    UdpLink *l = new UdpLink(fd, peer, sid, relay);
+    l->turn    = turn;
+    l->viaTurn = viaTurn;
+    c.link     = l;
     c.sid  = sid;
     return true;
 }
@@ -893,7 +935,8 @@ struct Card {
         uint16_t open;     // a port the router was asked to leave open to anyone (0: none)
         uint8_t role, strict;
         uint32_t relayIp;  // a relay this side knows (0: none)
-        uint16_t relayPort, pad;
+        uint16_t relayPort, turnPort;
+        uint32_t turnIp;   // this side's place on a TURN relay (0: none)
     } body;
     uint8_t mac[12];
 };
@@ -907,7 +950,7 @@ struct Room {
     explicit Room(const char *code)
     {
         // Slow on purpose (0.3 s on the Old 3DS): the topics are public, and a code must not be found by trying them all
-        Sha256().Add("sonic-mania-3ds room 2", 22).Add(code, CODE_LEN).End(key);
+        Sha256().Add("sonic-mania-3ds room 3", 22).Add(code, CODE_LEN).End(key);
         for (int i = 0; i < 20000; ++i) Sha256().Add(key, 32).End(key);
         uint8_t d[32];
         Derive("topic", d);
@@ -950,7 +993,7 @@ struct Room {
         return true;
     }
 };
-static_assert(sizeof(Card) == 8 + 24 + 12, "a card has no holes");
+static_assert(sizeof(Card) == 8 + 28 + 12, "a card has no holes");
 
 // Both consoles use the first two at once, so one of them may be down; the third (slow) only when neither answers.
 const char *const kBrokers[] = { "broker.hivemq.com", "broker.emqx.io", "test.mosquitto.org" };
@@ -1072,7 +1115,7 @@ bool NetLink::Internet(Connector &c, bool host)
     Mqtt *broker = new Mqtt[BROKERS];
     bool ok      = false;
     const char *fail = NULL;
-    uint8_t buf[PACKET_MAX];
+    uint8_t buf[RAW_MAX];
 
     // Our public address, and whether the router keeps it for everyone: a second server must have its say too
     stun->Find();
@@ -1097,6 +1140,22 @@ bool NetLink::Internet(Connector &c, bool host)
     Addr relay = MakeAddr(0, 0);
     if (c.relay[0] && FindServer(c.relay, &relay))
         NET_LOG("a server to fall back on");
+    Turn *turn = NULL;
+    {
+        char where[80], user[64], pass[64];
+        Addr at;
+        if (sscanf(c.turn, "%79s %63s %63s", where, user, pass) == 3) {
+            if (!strncmp(where, "turn:", 5))
+                memmove(where, where + 5, strlen(where + 5) + 1);
+            where[strcspn(where, "?")] = 0;
+            if (FindServer(strchr(where, ':') ? where : strcat(where, ":3478"), &at))
+                turn = new Turn(fd, at, user, pass);
+            else
+                NET_LOG("turn: no such address");
+        }
+    }
+    bool turnTold = false, haveOwnTurn = false, haveTheirTurn = false, turnHeard = false;
+    Addr turnPeer = MakeAddr(0, 0); // the other console, as our place on the relay sees it
     PortOpener opener = { c.cancel, localIp, localPort };
     const uint16_t open = fail || c.cancel ? 0 : opener.Open();
     c.router            = open ? ROUTER_OPEN : !stun->ip ? ROUTER_UNKNOWN : stun->Strict() ? ROUTER_STRICT : ROUTER_NORMAL;
@@ -1133,6 +1192,8 @@ bool NetLink::Internet(Connector &c, bool host)
             card.body.strict    = stun->Strict();
             card.body.relayIp   = relay.sin_addr.s_addr;
             card.body.relayPort = relay.sin_port;
+            if (turn && turn->state == Turn::READY)
+                card.body.turnIp = turn->relayed.sin_addr.s_addr, card.body.turnPort = turn->relayed.sin_port;
             room.Seal(card);
             up = 0;
             for (int i = 0; i < BROKERS; ++i) {
@@ -1162,6 +1223,8 @@ bool NetLink::Internet(Connector &c, bool host)
                 if (!room.Unseal(card) || card.body.role != (host ? 1 : 0))
                     continue;
                 peer = card.body;
+                if (turn)
+                    turn->Permit(peer.ip);
                 if (!relay.sin_port && peer.relayPort) // one relay is enough for both
                     relay = MakeAddr(peer.relayIp, peer.relayPort);
                 if (!havePeer) {
@@ -1178,9 +1241,24 @@ bool NetLink::Internet(Connector &c, bool host)
             joined = now;
             SendKnock(fd, relay, K_JOIN, room.sid);
         }
+        if (turn) {
+            turn->Tick(now);
+            if (!turnTold && turn->state != Turn::ASKING) {
+                turnTold  = true;
+                published = now - 2000;
+                if (turn->state == Turn::READY)
+                    NET_LOG("turn: we have a place on the relay");
+                else
+                    NET_LOG("turn: refused, error %d (0: no answer)", turn->why);
+            }
+        }
         if (haveMet && now - knocked >= 100) {
             knocked = now;
-            if (havePeer) {
+            if (havePeer && peer.turnPort)
+                SendKnock(fd, MakeAddr(peer.turnIp, peer.turnPort), K_KNOCK, room.sid);
+            if (turnHeard)
+                SendKnock(*turn, turnPeer, K_KNOCK, room.sid);
+            if (havePeer && !c.onlyTurn) {
                 if (peer.ip && peer.port)
                     SendKnock(fd, MakeAddr(peer.ip, peer.port), K_KNOCK, room.sid);
                 if (peer.ip && peer.open)
@@ -1191,7 +1269,7 @@ bool NetLink::Internet(Connector &c, bool host)
                 if (peer.ip && peer.strict)
                     for (int i = 0; i < 6; ++i) SendKnock(fd, MakeAddr(peer.ip, htons((uint16_t)(ntohs(peer.port) + 1 + spray++ % 48))), K_KNOCK, room.sid);
             }
-            if (haveHeard) // wherever it says it is, its packets come from here
+            if (haveHeard && !c.onlyTurn) // wherever it says it is, its packets come from here
                 SendKnock(fd, heard, K_KNOCK, room.sid);
             if (relay.sin_port)
                 SendKnock(fd, relay, K_KNOCK, room.sid);
@@ -1200,28 +1278,43 @@ bool NetLink::Internet(Connector &c, bool host)
         Knock k;
         int n;
         while (!ok && (n = RecvFrom(fd, &from, buf, sizeof(buf))) > 0) {
-            if (stun->Answer(from, buf, n) || !IsKnock(buf, n, &k) || k.sid != room.sid)
+            const bool wrapped = turn && turn->Packet(&from, buf, &n);
+            if (n <= 0 || (!wrapped && stun->Answer(from, buf, n)) || !IsKnock(buf, n, &k) || k.sid != room.sid)
                 continue;
             const bool relayed = relay.sin_port && Same(from, relay);
+            const bool theirTurn = havePeer && peer.turnPort && Same(from, MakeAddr(peer.turnIp, peer.turnPort));
+            if (c.onlyTurn && !wrapped && !theirTurn)
+                continue;
             if (k.type == K_KNOCK) {
-                SendKnock(fd, from, K_ANSWER, room.sid);
+                if (wrapped) {
+                    SendKnock(*turn, from, K_ANSWER, room.sid);
+                    turnPeer = from, turnHeard = true;
+                }
+                else
+                    SendKnock(fd, from, K_ANSWER, room.sid);
                 // It may come before the other side's card, or from a port no card tells
                 if (!haveMet) {
                     haveMet  = true;
                     met      = now;
                     c.status = "CONNECTING THE CONSOLES...";
                 }
-                if (!relayed && (!haveHeard || (Private(from) && !Private(heard)))) {
+                if (!relayed && !wrapped && !theirTurn && (!haveHeard || (Private(from) && !Private(heard)))) {
                     heard = from, haveHeard = true;
+                    if (turn)
+                        turn->Permit(from.sin_addr.s_addr);
                     SendKnock(fd, heard, K_KNOCK, room.sid);
                 }
             }
             else if (k.type == K_ANSWER) {
-                if (relayed)
+                if (wrapped)
+                    turnPeer = from, haveOwnTurn = true;
+                else if (theirTurn)
+                    haveTheirTurn = true;
+                else if (relayed)
                     haveRelayed = true;
                 else if (Private(from) || (havePeer && peer.ip != stun->ip)) {
                     NET_LOG("linked, %s", Private(from) ? "on the same network" : "straight");
-                    ok = Linked(c, fd, from, room.sid, relay);
+                    ok = Linked(c, fd, from, room.sid, relay, turn);
                 }
                 else if (!haveDirect)
                     direct = from, haveDirect = true; // perhaps through the router and back: a nearer one first
@@ -1229,14 +1322,20 @@ bool NetLink::Internet(Connector &c, bool host)
         }
         if (!ok && haveDirect && now - met >= 1500) {
             NET_LOG("linked, through the router");
-            ok = Linked(c, fd, direct, room.sid, relay);
+            ok = Linked(c, fd, direct, room.sid, relay, turn);
+        }
+        // The relay, when the straight ways have had their time (they answer within a second, or never)
+        if (!ok && (haveOwnTurn || haveTheirTurn) && now - met >= 2500) {
+            NET_LOG("linked, through the TURN relay");
+            ok = haveTheirTurn ? Linked(c, fd, MakeAddr(peer.turnIp, peer.turnPort), room.sid, relay, turn) : Linked(c, fd, turnPeer, room.sid, relay, turn, true);
         }
         if (!ok && haveRelayed && now - met >= 6000) {
             NET_LOG("linked, through the relay");
-            ok = Linked(c, fd, relay, room.sid, relay);
+            ok = Linked(c, fd, relay, room.sid, relay, turn);
         }
         if (!ok && haveMet && now - met >= 30000)
-            fail = stun->Strict() || peer.strict ? "A ROUTER IS TOO STRICT FOR PEER TO PEER" : "THE CONSOLES CANNOT REACH EACH OTHER";
+            fail = turn && turn->state == Turn::FAILED ? (turn->why ? "THE RELAY REFUSES THE ACCOUNT IN NETPLAY-TURN.TXT" : "THE RELAY DOES NOT ANSWER")
+                   : !turn && !peer.turnPort ? "A ROUTER BLOCKS THE WAY: A RELAY ACCOUNT IS NEEDED (SEE THE README)" : "THE CONSOLES CANNOT REACH EACH OTHER";
         if (!host && !haveMet && now - started >= 60000)
             fail = "NO HOST WITH THIS CODE";
         if (!ok)
@@ -1246,6 +1345,9 @@ bool NetLink::Internet(Connector &c, bool host)
     delete[] broker;
     delete stun;
     if (!ok) {
+        if (turn)
+            turn->Release();
+        delete turn;
         close(fd);
         if (fail) {
             c.status = fail;
