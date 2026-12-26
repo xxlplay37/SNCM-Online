@@ -13,7 +13,7 @@ The bottom screen's ONLINE tab links two consoles and runs a match on both:
 | INTERNET | UDP, straight from console to console | an 8-letter room code (below) |
 
 **State (2026-12-26):** played by this branch's owner, a New 3DS with an emulator: Wi-Fi good. INTERNET: the consoles meet, and link in
-one home; on two networks a router blocked the way, for which TURN was added. TURN has only run on a PC, against the tests' own relay.
+one home; on two networks a router blocked the way. The crossing of a strict router and TURN came after that, and have only run on a PC.
 Not tried: LOCAL WIRELESS, two real consoles, an Old 3DS.
 
 ## How it works
@@ -66,13 +66,18 @@ A match ends when the game goes to a "Presentation" scene other than Continue (m
 4. Both consoles knock at every address the other may have: public, opened, local when behind one router, the next ports of a
    strict router (many hand them out in order), and wherever the other's knocks came from. The first answer is the link; the way
    round through the router waits 1.5 s for a nearer one.
-5. **TURN** (`Net/Turn.hpp`), when either side has an account (`netplay-turn.txt`, else the build's `NETPLAY_TURN`): it gets a public
+5. **One strict router** against one that is not (`Doors`, `Tries`): the strict side opens up to 40 sockets that all send to the other
+   console, each with a public port of its own; the other side tries ports of its address, some 300 a second, one in four near the port
+   STUN saw. The birthday paradox does the rest: 40 of 40 in the simulation, 13 s at the longest. On consoles: not measured. Two strict
+   routers cannot do it, neither side has a port to aim at.
+6. **TURN** (`Net/Turn.hpp`), when either side has an account (`netplay-turn.txt`, else the build's `NETPLAY_TURN`): it gets a public
    address on the relay, tells it in its card, and lets the other console's address in, whatever its port. Used after 2.5 s without a
    direct link. That crosses every pair of routers. No account comes with the source: public lists of TURN passwords belong to other
    people's projects.
-6. When a dedicated server is filled in but peer to peer is chosen, it is the way out after 6 s.
+7. When a dedicated server is filled in but peer to peer is chosen, it is the way out after 6 s.
 
-Without 5 or 6, a strict router with random ports against a port-filtering or strict one cannot be crossed; the tab says so.
+Without 6 or 7, two strict routers cannot be crossed; the tab says so. There is no public relay to lean on: those that ask for no
+account are for tests only (HiveMQ's broker, iroh's relays) or somebody else's.
 
 **Dedicated server** (`Server` in `Net/NetUdp.cpp`, `tools/server/server.py`): the consoles join a room, whose number is made from the
 code, and the server hands their packets to each other. No STUN, broker or port opening then. The address and the choice are kept in

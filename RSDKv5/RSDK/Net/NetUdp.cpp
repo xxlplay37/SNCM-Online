@@ -1020,6 +1020,68 @@ void NetLink::MakeCode(char out[CODE_LEN + 1])
 
 namespace
 {
+
+// One strict router against one that is not, without anybody's help. The strict side's public port cannot be told: it is a new
+// one for every destination. So that side opens many doors, sockets that all send to the other console, each with a public port
+// of its own; the other side tries ports by the thousand, from its one socket, which the doors expect. With 40 doors, 6000
+// tries out of 64512 find one 98 times in 100 (the birthday paradox, as Tailscale does it).
+struct Doors {
+    enum { MAX = 40 };
+    int fd[MAX], count = 0;
+    uint32_t last = 0;
+
+    ~Doors()
+    {
+        for (int i = 0; i < count; ++i) close(fd[i]);
+    }
+    void Open()
+    {
+        while (count < MAX) { // (as many as the system gives: an Old 3DS has less memory for them)
+            const int f = UdpSocket(0);
+            if (f < 0)
+                break;
+            fd[count++] = f;
+        }
+        NET_LOG("doors: %d open", count);
+        last = NowMs() - 1000;
+    }
+    void Knock(const Addr &to, uint32_t sid) // keeps them open too
+    {
+        if (NowMs() - last < 1000)
+            return;
+        last = NowMs();
+        for (int i = 0; i < count; ++i) SendKnock(fd[i], to, K_KNOCK, sid);
+    }
+    int Take(int i) // out of the lot: the caller's now
+    {
+        const int f = fd[i];
+        fd[i]       = fd[--count];
+        return f;
+    }
+};
+
+struct Tries {
+    enum { FIRST = 1024, ALL = 65536 - FIRST };
+    uint32_t start = 0, step = 0, n = 0;
+    uint16_t Next(uint16_t seen) // host order; `seen`: a port the strict router gave: carriers often keep a customer to a block of them
+    {
+        if (!step) {
+            uint32_t r[2];
+            Random(r, sizeof(r));
+            start = r[0] % ALL;
+            step  = r[1] % ALL | 1;
+            while (step % 3 == 0 || step % 7 == 0) step = (step + 2) % ALL | 1; // (nothing in common with ALL: every port once)
+        }
+        const uint32_t i = n++;
+        if (i % 4 == 0 && i < 4096 * 4) { // one in four around it: +1, -1, +2, -2...
+            const int32_t off = (int32_t)(i / 4 / 2 + 1), p = seen + (i / 4 % 2 ? -off : off);
+            if (p >= FIRST && p < 65536)
+                return (uint16_t)p;
+        }
+        return (uint16_t)(FIRST + (start + (uint64_t)i * step) % ALL);
+    }
+};
+
 bool FindServer(const char *text, Addr *out) // "name[:port]"
 {
     char name[64];
@@ -1154,6 +1216,9 @@ bool NetLink::Internet(Connector &c, bool host)
                 NET_LOG("turn: no such address");
         }
     }
+    Doors *doors = NULL;
+    Tries tries;
+    bool crossing = false;
     bool turnTold = false, haveOwnTurn = false, haveTheirTurn = false, turnHeard = false;
     Addr turnPeer = MakeAddr(0, 0); // the other console, as our place on the relay sees it
     PortOpener opener = { c.cancel, localIp, localPort };
@@ -1274,9 +1339,44 @@ bool NetLink::Internet(Connector &c, bool host)
             if (relay.sin_port)
                 SendKnock(fd, relay, K_KNOCK, room.sid);
         }
+        // One strict router, and the usual ways have had their time
+        if (!ok && havePeer && now - met >= 1500 && peer.ip && stun->ip && peer.ip != stun->ip && stun->Strict() != (peer.strict != 0) && !c.onlyTurn) {
+            if (!crossing) {
+                crossing = true;
+                c.status = "CROSSING THE ROUTER, UP TO 40 SECONDS...";
+                NET_LOG("one strict router, %s: looking for a way through", peer.strict ? "the other side's" : "ours");
+                if (!peer.strict) {
+                    doors = new Doors;
+                    doors->Open();
+                }
+            }
+            if (doors)
+                doors->Knock(MakeAddr(peer.ip, peer.port), room.sid);
+            else if (!haveHeard)
+                for (int i = 0; i < 4; ++i) // some 300 a second
+                    SendKnock(fd, MakeAddr(peer.ip, htons(tries.Next(ntohs(peer.port)))), K_KNOCK, room.sid);
+        }
         Addr from;
         Knock k;
         int n;
+        for (int i = 0; doors && !ok && i < doors->count; ++i)
+            while (!ok && (n = RecvFrom(doors->fd[i], &from, buf, sizeof(buf))) > 0) {
+                if (!IsKnock(buf, n, &k) || k.sid != room.sid)
+                    continue;
+                if (k.type == K_KNOCK) {
+                    SendKnock(doors->fd[i], from, K_ANSWER, room.sid);
+                    SendKnock(doors->fd[i], from, K_KNOCK, room.sid);
+                }
+                else if (k.type == K_ANSWER) {
+                    NET_LOG("linked, through one of the doors");
+                    ok = Linked(c, doors->Take(i), from, room.sid);
+                    if (turn)
+                        turn->Release();
+                    delete turn;
+                    turn = NULL;
+                    close(fd);
+                }
+            }
         while (!ok && (n = RecvFrom(fd, &from, buf, sizeof(buf))) > 0) {
             const bool wrapped = turn && turn->Packet(&from, buf, &n);
             if (n <= 0 || (!wrapped && stun->Answer(from, buf, n)) || !IsKnock(buf, n, &k) || k.sid != room.sid)
@@ -1333,9 +1433,9 @@ bool NetLink::Internet(Connector &c, bool host)
             NET_LOG("linked, through the relay");
             ok = Linked(c, fd, relay, room.sid, relay, turn);
         }
-        if (!ok && haveMet && now - met >= 30000)
+        if (!ok && haveMet && now - met >= (crossing ? 42000u : 30000u))
             fail = turn && turn->state == Turn::FAILED ? (turn->why ? "THE RELAY REFUSES THE ACCOUNT IN NETPLAY-TURN.TXT" : "THE RELAY DOES NOT ANSWER")
-                   : !turn && !peer.turnPort ? "A ROUTER BLOCKS THE WAY: A RELAY ACCOUNT IS NEEDED (SEE THE README)" : "THE CONSOLES CANNOT REACH EACH OTHER";
+                   : stun->Strict() && peer.strict && !peer.turnPort ? "BOTH CONNECTIONS ARE TOO CLOSED: TRY ANOTHER WI-FI ON ONE SIDE" : "THE CONSOLES CANNOT REACH EACH OTHER";
         if (!host && !haveMet && now - started >= 60000)
             fail = "NO HOST WITH THIS CODE";
         if (!ok)
@@ -1344,6 +1444,7 @@ bool NetLink::Internet(Connector &c, bool host)
     for (int i = 0; i < BROKERS; ++i) broker[i].Drop();
     delete[] broker;
     delete stun;
+    delete doors;
     if (!ok) {
         if (turn)
             turn->Release();

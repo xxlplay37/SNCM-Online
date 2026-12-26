@@ -414,6 +414,7 @@ struct Case {
     Kind a, b;
     int port = 0; // whose router opens ports: bit 0 the host's, bit 1 the guest's (NAT-PMP); bit 2: the host's, by UPnP
     bool relay = false, sameHome = false, noStun = false, server = false, down = false;
+    bool luck = false;
     int turn = 0; // who has a TURN account: bit 0 the host, bit 1 the guest
     int expect = 1; // 1 linked, 0 not
     bool got = false;
@@ -490,9 +491,8 @@ int main()
             Case c;
             c.a = (Kind)a, c.b = (Kind)b;
             c.name   = std::string(kKind[a]) + " / " + kKind[b];
-            // What cannot be counted on without help: a port nobody can tell, against a router that wants to know it beforehand
-            const auto wants = [](int k) { return k >= PORT; };
-            c.expect = !((a == STRICT_RANDOM && wants(b)) || (b == STRICT_RANDOM && wants(a)) || (a == STRICT_ORDER && b == STRICT_ORDER)); // (two in order: a matter of luck)
+            // What cannot be counted on without help: two strict routers
+            c.expect = a < STRICT_ORDER || b < STRICT_ORDER;
             all.push_back(c);
             if (!c.expect) {
                 Case r = c;
@@ -511,6 +511,11 @@ int main()
                 }
             }
         }
+    for (int i = 0; i < 40; ++i) { // the way through one strict router is a matter of luck: how much of it
+        Case l;
+        l.a = i % 2 ? PORT : STRICT_RANDOM, l.b = i % 2 ? STRICT_RANDOM : PORT, l.name = "luck, strict random against port filter", l.luck = true;
+        all.push_back(l);
+    }
     Case c;
     c.a = c.b = PORT, c.sameHome = true, c.name = "both in one home";
     all.push_back(c);
@@ -530,12 +535,20 @@ int main()
     std::vector<std::thread> t;
     for (Case &k : all) t.emplace_back(Run, std::ref(k));
     for (auto &x : t) x.join();
-    int bad = 0;
+    int bad = 0, lucky = 0, tried = 0;
+    double longest = 0;
     for (const Case &k : all) {
+        if (k.luck) {
+            ++tried, lucky += k.got;
+            longest = std::max(longest, k.ms);
+            continue;
+        }
         const bool fine = k.got == (k.expect != 0);
         bad += !fine;
         printf("%-72s %-10s %5.1f s  %s%s\n", k.name.c_str(), k.got ? "linked" : "no", k.ms / 1000, k.how.c_str(), fine ? "" : "   <-- UNEXPECTED");
     }
+    printf("one strict router: %d of %d linked, %.0f s at the longest\n", lucky, tried, longest / 1000);
+    bad += lucky < tried * 85 / 100;
     printf("%zu pairs of routers: %d UNEXPECTED\n", all.size(), bad);
     fflush(stdout);
     _exit(bad != 0);
